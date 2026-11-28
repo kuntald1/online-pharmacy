@@ -1,6 +1,7 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -19,6 +20,7 @@ from app.services.strip_scan import (
     delete_scanned_batch, edit_scanned_batch, StripScanError,
 )
 from app.api.deps import get_current_user, require_admin
+from app.services.discrepancy_report import build_report, render_pdf, send_report_email, EmailNotConfigured
 
 router = APIRouter(prefix="/api/stock", tags=["stock-verification"])
 
@@ -388,3 +390,46 @@ def edit_scanned_batch_endpoint(
         body.batch_variants, body.new_medicine_name, body.new_batch_no.strip(), body.new_exp_date, body.new_qty,
     )
     return {"qty": final_count}
+
+
+class EmailReportIn(BaseModel):
+    to_email: str
+
+
+@router.get("/scan-sessions/{session_id}/discrepancy-report.pdf")
+def download_discrepancy_pdf(
+    session_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    try:
+        report = build_report(db, session_id)
+    except StripScanError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return Response(
+        content=render_pdf(report),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="discrepancy_{report["invoice_no"]}.pdf"'},
+    )
+
+
+@router.post("/scan-sessions/{session_id}/discrepancy-report/email")
+def email_discrepancy_report(
+    session_id: int,
+    payload: EmailReportIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    to = payload.to_email.strip()
+    if "@" not in to or " " in to:
+        raise HTTPException(status_code=400, detail="Enter a valid email address")
+    try:
+        report = build_report(db, session_id)
+        send_report_email(to, render_pdf(report), report)
+    except StripScanError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except EmailNotConfigured as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Could not send email: {e}")
+    return {"sent_to": to}

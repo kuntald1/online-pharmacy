@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X } from "lucide-react";
+import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail } from "lucide-react";
 import Layout from "../components/Layout";
 import Button from "../components/Button";
 import { api } from "../api/client";
@@ -202,8 +202,39 @@ function DiscrepancySection({ title, tone, rows, columns, empty }) {
   );
 }
 
-function DiscrepancyModal({ invoice, compareResult, onClose }) {
+function DiscrepancyModal({ invoice, compareResult, sessionId, onClose }) {
   const d = buildDiscrepancies(invoice, compareResult);
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState(null);
+
+  async function downloadPdf() {
+    setBusy("pdf"); setNote(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/stock/scan-sessions/${sessionId}/discrepancy-report.pdf`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("pillpoints_admin_token")}` },
+      });
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `discrepancy_${invoice.invoice_no || invoice.id}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setNote({ error: true, text: err.message });
+    } finally { setBusy(""); }
+  }
+
+  async function sendMail() {
+    setBusy("mail"); setNote(null);
+    try {
+      const r = await api.post(`/api/stock/scan-sessions/${sessionId}/discrepancy-report/email`, { to_email: email });
+      setNote({ error: false, text: `Sent to ${r.sent_to}` });
+    } catch (err) {
+      setNote({ error: true, text: err.message });
+    } finally { setBusy(""); }
+  }
   const base = [
     { label: "Product", get: (r) => r.product },
     { label: "Batch", get: (r) => r.batch },
@@ -222,6 +253,21 @@ function DiscrepancyModal({ invoice, compareResult, onClose }) {
           </div>
           <button onClick={onClose} className="text-ink-soft hover:text-ink"><X size={18} /></button>
         </div>
+        {compareResult && (
+          <div className="px-5 py-3 border-b border-border flex flex-wrap items-center gap-2">
+            <button onClick={downloadPdf} disabled={!!busy}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-sm text-ink hover:bg-bg disabled:opacity-60">
+              {busy === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download PDF
+            </button>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@example.com"
+              className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-border text-sm" />
+            <button onClick={sendMail} disabled={!!busy || !email.includes("@")}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal text-white text-sm disabled:opacity-60">
+              {busy === "mail" ? <Loader2 size={14} className="animate-spin" /> : <Mail size={14} />} Send mail
+            </button>
+            {note && <p className={`w-full text-xs ${note.error ? "text-red" : "text-teal-dark"}`}>{note.text}</p>}
+          </div>
+        )}
         <div className="p-5 space-y-4 overflow-y-auto">
           {!compareResult && <p className="text-sm text-ink-soft">No scanning has started for this invoice yet.</p>}
           <DiscrepancySection title="Not scanned / missing" tone="gray" rows={d.missing}
@@ -803,7 +849,7 @@ export default function StockVerification() {
       )}
 
       {showDiscrepancies && invoice && (
-        <DiscrepancyModal invoice={invoice} compareResult={compareResult} onClose={() => setShowDiscrepancies(false)} />
+        <DiscrepancyModal invoice={invoice} compareResult={compareResult} sessionId={scanSession?.id} onClose={() => setShowDiscrepancies(false)} />
       )}
 
       {editingRow && (

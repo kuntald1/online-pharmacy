@@ -21,6 +21,12 @@ class Settings(BaseSettings):
 
     ANTHROPIC_API_KEY: str = ""
 
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+
     ENV: str = "development"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
 
