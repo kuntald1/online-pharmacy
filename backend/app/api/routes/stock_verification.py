@@ -20,7 +20,7 @@ from app.services.strip_scan import (
     delete_scanned_batch, edit_scanned_batch, StripScanError,
 )
 from app.api.deps import get_current_user, require_admin
-from app.services.discrepancy_report import build_report, render_pdf, send_report_email, EmailNotConfigured
+from app.services.discrepancy_report import filter_sections, build_report, render_pdf, send_report_email, EmailNotConfigured
 
 router = APIRouter(prefix="/api/stock", tags=["stock-verification"])
 
@@ -394,16 +394,18 @@ def edit_scanned_batch_endpoint(
 
 class EmailReportIn(BaseModel):
     to_email: str
+    sections: list[str] | None = None
 
 
 @router.get("/scan-sessions/{session_id}/discrepancy-report.pdf")
 def download_discrepancy_pdf(
     session_id: int,
+    sections: str | None = None,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
     try:
-        report = build_report(db, session_id)
+        report = filter_sections(build_report(db, session_id), sections.split(",") if sections is not None else None)
     except StripScanError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return Response(
@@ -424,7 +426,7 @@ def email_discrepancy_report(
     if "@" not in to or " " in to:
         raise HTTPException(status_code=400, detail="Enter a valid email address")
     try:
-        report = build_report(db, session_id)
+        report = filter_sections(build_report(db, session_id), payload.sections)
         send_report_email(to, render_pdf(report), report)
     except StripScanError as e:
         raise HTTPException(status_code=404, detail=str(e))

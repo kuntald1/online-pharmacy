@@ -168,7 +168,7 @@ function buildDiscrepancies(invoice, compareResult) {
   return { missing, short, excess, expired, expiring, unexpected };
 }
 
-function DiscrepancySection({ title, tone, rows, columns, empty }) {
+function DiscrepancySection({ title, tone, rows, columns, empty, checked, onToggle }) {
   const tones = {
     red: "bg-red-50 text-red-800 border-red-200",
     amber: "bg-amber-50 text-amber-800 border-amber-200",
@@ -177,9 +177,10 @@ function DiscrepancySection({ title, tone, rows, columns, empty }) {
   };
   return (
     <div className="border border-border rounded-lg overflow-hidden">
-      <div className={`px-4 py-2 text-sm font-medium border-b ${tones[tone]}`}>
+      <label className={`px-4 py-2 text-sm font-medium border-b flex items-center gap-2 cursor-pointer ${tones[tone]}`}>
+        <input type="checkbox" checked={checked} onChange={onToggle} title="Include in PDF / email" />
         {title} <span className="font-normal">({rows.length})</span>
-      </div>
+      </label>
       {rows.length === 0 ? (
         <p className="px-4 py-3 text-xs text-ink-soft">{empty}</p>
       ) : (
@@ -207,11 +208,15 @@ function DiscrepancyModal({ invoice, compareResult, sessionId, onClose }) {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState(null);
+  const ALL_KEYS = ["missing", "short", "excess", "unexpected", "expired", "expiring"];
+  const [selected, setSelected] = useState(() => new Set(ALL_KEYS));
+  const toggle = (k) => setSelected((prev) => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  const secProps = (k) => ({ checked: selected.has(k), onToggle: () => toggle(k) });
 
   async function downloadPdf() {
     setBusy("pdf"); setNote(null);
     try {
-      const res = await fetch(`${API_BASE}/api/stock/scan-sessions/${sessionId}/discrepancy-report.pdf`, {
+      const res = await fetch(`${API_BASE}/api/stock/scan-sessions/${sessionId}/discrepancy-report.pdf?sections=${[...selected].join(",")}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem("pillpoints_admin_token")}` },
       });
       if (!res.ok) throw new Error(`Download failed (${res.status})`);
@@ -229,7 +234,7 @@ function DiscrepancyModal({ invoice, compareResult, sessionId, onClose }) {
   async function sendMail() {
     setBusy("mail"); setNote(null);
     try {
-      const r = await api.post(`/api/stock/scan-sessions/${sessionId}/discrepancy-report/email`, { to_email: email });
+      const r = await api.post(`/api/stock/scan-sessions/${sessionId}/discrepancy-report/email`, { to_email: email, sections: [...selected] });
       setNote({ error: false, text: `Sent to ${r.sent_to}` });
     } catch (err) {
       setNote({ error: true, text: err.message });
@@ -255,33 +260,34 @@ function DiscrepancyModal({ invoice, compareResult, sessionId, onClose }) {
         </div>
         {(
           <div className="px-5 py-3 border-b border-border flex flex-wrap items-center gap-2">
-            <button onClick={downloadPdf} disabled={!!busy || !sessionId}
+            <button onClick={downloadPdf} disabled={!!busy || !sessionId || selected.size === 0}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-sm text-ink hover:bg-bg disabled:opacity-60">
               {busy === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download PDF
             </button>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@example.com"
               className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-border text-sm" />
-            <button onClick={sendMail} disabled={!!busy || !sessionId || !email.includes("@")}
+            <button onClick={sendMail} disabled={!!busy || !sessionId || selected.size === 0 || !email.includes("@")}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal text-white text-sm disabled:opacity-60">
               {busy === "mail" ? <Loader2 size={14} className="animate-spin" /> : <Mail size={14} />} Send mail
             </button>
+            <p className="w-full text-xs text-ink-soft">Tick the sections to include in the PDF / email.</p>
             {!sessionId && <p className="w-full text-xs text-ink-soft">Available once scanning has started on the phone.</p>}
             {note && <p className={`w-full text-xs ${note.error ? "text-red" : "text-teal-dark"}`}>{note.text}</p>}
           </div>
         )}
         <div className="p-5 space-y-4 overflow-y-auto">
           {!compareResult && <p className="text-sm text-ink-soft">No scanning has started for this invoice yet.</p>}
-          <DiscrepancySection title="Not scanned / missing" tone="gray" rows={d.missing}
+          <DiscrepancySection {...secProps("missing")} title="Not scanned / missing" tone="gray" rows={d.missing}
             columns={[...base, { label: "Invoice qty", get: (r) => r.expected }]} empty="Nothing missing." />
-          <DiscrepancySection title="Under-scanned (less than invoice)" tone="red" rows={d.short}
+          <DiscrepancySection {...secProps("short")} title="Under-scanned (less than invoice)" tone="red" rows={d.short}
             columns={[...base, { label: "Invoice", get: (r) => r.expected }, { label: "Scanned", get: (r) => r.scanned }, { label: "Short by", get: (r) => r.diff }]} empty="None." />
-          <DiscrepancySection title="Over-scanned (more than invoice)" tone="amber" rows={d.excess}
+          <DiscrepancySection {...secProps("excess")} title="Over-scanned (more than invoice)" tone="amber" rows={d.excess}
             columns={[...base, { label: "Invoice", get: (r) => r.expected }, { label: "Scanned", get: (r) => r.scanned }, { label: "Extra", get: (r) => r.diff }]} empty="None." />
-          <DiscrepancySection title="Not on this invoice (new items)" tone="purple" rows={d.unexpected}
+          <DiscrepancySection {...secProps("unexpected")} title="Not on this invoice (new items)" tone="purple" rows={d.unexpected}
             columns={[...base, { label: "Scanned", get: (r) => r.scanned }]} empty="None." />
-          <DiscrepancySection title="Expired" tone="red" rows={d.expired}
+          <DiscrepancySection {...secProps("expired")} title="Expired" tone="red" rows={d.expired}
             columns={[...base, { label: "Invoice qty", get: (r) => r.expected }]} empty="No expired items." />
-          <DiscrepancySection title="Expiring within 3 months" tone="amber" rows={d.expiring}
+          <DiscrepancySection {...secProps("expiring")} title="Expiring within 3 months" tone="amber" rows={d.expiring}
             columns={[...base, { label: "Invoice qty", get: (r) => r.expected }]} empty="None." />
         </div>
       </div>

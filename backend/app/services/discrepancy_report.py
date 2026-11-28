@@ -8,6 +8,7 @@ import smtplib
 from datetime import datetime
 from email.message import EmailMessage
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -77,16 +78,23 @@ def build_report(db: Session, session_id: int) -> dict:
         "wholesaler": invoice.wholesaler_name or "Unknown wholesaler",
         "invoice_no": invoice.invoice_no or "—",
         "invoice_date": invoice.invoice_date or "—",
-        "generated": datetime.now().strftime("%d %b %Y, %I:%M %p"),
+        "generated": datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%d %b %Y, %I:%M %p IST"),
         "sections": [
-            ("Not scanned / missing", missing, ["product", "batch", "exp", "expected"], ["Product", "Batch", "Exp", "Invoice qty"]),
-            ("Under-scanned (less than invoice)", short, ["product", "batch", "expected", "scanned", "diff"], ["Product", "Batch", "Invoice", "Scanned", "Short by"]),
-            ("Over-scanned (more than invoice)", excess, ["product", "batch", "expected", "scanned", "diff"], ["Product", "Batch", "Invoice", "Scanned", "Extra"]),
-            ("Not on this invoice (new items)", unexpected, ["product", "batch", "exp", "scanned"], ["Product", "Batch", "Exp", "Scanned"]),
-            ("Expired", expired, ["product", "batch", "exp", "expected"], ["Product", "Batch", "Exp", "Invoice qty"]),
-            ("Expiring within 3 months", expiring, ["product", "batch", "exp", "expected"], ["Product", "Batch", "Exp", "Invoice qty"]),
+            ("missing", "Not scanned / missing", missing, ["product", "batch", "exp", "expected"], ["Product", "Batch", "Exp", "Invoice qty"]),
+            ("short", "Under-scanned (less than invoice)", short, ["product", "batch", "expected", "scanned", "diff"], ["Product", "Batch", "Invoice", "Scanned", "Short by"]),
+            ("excess", "Over-scanned (more than invoice)", excess, ["product", "batch", "expected", "scanned", "diff"], ["Product", "Batch", "Invoice", "Scanned", "Extra"]),
+            ("unexpected", "Not on this invoice (new items)", unexpected, ["product", "batch", "exp", "scanned"], ["Product", "Batch", "Exp", "Scanned"]),
+            ("expired", "Expired", expired, ["product", "batch", "exp", "expected"], ["Product", "Batch", "Exp", "Invoice qty"]),
+            ("expiring", "Expiring within 3 months", expiring, ["product", "batch", "exp", "expected"], ["Product", "Batch", "Exp", "Invoice qty"]),
         ],
     }
+
+
+def filter_sections(report: dict, keys: list[str] | None) -> dict:
+    """Keeps only the sections the admin ticked in the popup (None = all)."""
+    if keys is None:
+        return report
+    return {**report, "sections": [sec for sec in report["sections"] if sec[0] in keys]}
 
 
 def render_pdf(report: dict) -> bytes:
@@ -102,14 +110,14 @@ def render_pdf(report: dict) -> bytes:
     cell.leading = 10
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
-    total = sum(len(rows) for name, rows, _, _ in report["sections"] if not name.startswith("Expiring"))
+    total = sum(len(rows) for key, name, rows, _, _ in report["sections"] if key != "expiring")
     story = [
         Paragraph("Stock Verification — Discrepancy Report", styles["Title"]),
         Paragraph(f"{report['wholesaler']} · Invoice {report['invoice_no']} · {report['invoice_date']}", styles["Normal"]),
         Paragraph(f"Generated {report['generated']} · {total} issue(s)", styles["Normal"]),
         Spacer(1, 6 * mm),
     ]
-    for name, rows, keys, headers in report["sections"]:
+    for _key, name, rows, keys, headers in report["sections"]:
         story.append(Paragraph(f"{name} ({len(rows)})", styles["Heading3"]))
         if not rows:
             story.append(Paragraph("None.", styles["Normal"]))
