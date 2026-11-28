@@ -253,18 +253,19 @@ function DiscrepancyModal({ invoice, compareResult, sessionId, onClose }) {
           </div>
           <button onClick={onClose} className="text-ink-soft hover:text-ink"><X size={18} /></button>
         </div>
-        {compareResult && (
+        {(
           <div className="px-5 py-3 border-b border-border flex flex-wrap items-center gap-2">
-            <button onClick={downloadPdf} disabled={!!busy}
+            <button onClick={downloadPdf} disabled={!!busy || !sessionId}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-sm text-ink hover:bg-bg disabled:opacity-60">
               {busy === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download PDF
             </button>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@example.com"
               className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-border text-sm" />
-            <button onClick={sendMail} disabled={!!busy || !email.includes("@")}
+            <button onClick={sendMail} disabled={!!busy || !sessionId || !email.includes("@")}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal text-white text-sm disabled:opacity-60">
               {busy === "mail" ? <Loader2 size={14} className="animate-spin" /> : <Mail size={14} />} Send mail
             </button>
+            {!sessionId && <p className="w-full text-xs text-ink-soft">Available once scanning has started on the phone.</p>}
             {note && <p className={`w-full text-xs ${note.error ? "text-red" : "text-teal-dark"}`}>{note.text}</p>}
           </div>
         )}
