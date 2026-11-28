@@ -198,13 +198,39 @@ def get_grouped_scan_rows(db: Session, session_id: int) -> list[dict]:
        into one — medicine name is deliberately NOT part of this check
        (see the merge loop below for why). The canonical batch number
        shown is whichever exact reading occurred most often (the
-       most-repeated, and therefore most likely correct, OCR result)."""
+       most-repeated, and therefore most likely correct, OCR result).
+
+       The one thing that overrides the fuzzy merge is the invoice guard
+       below: two readings that each exactly match a DIFFERENT batch
+       number on the invoice are never merged, however similar they
+       look."""
     records = (
         db.query(StripScanRecord)
         .filter(StripScanRecord.session_id == session_id, StripScanRecord.ocr_status == OcrStatus.accepted)
         .order_by(StripScanRecord.sequence_no)
         .all()
     )
+
+    # Batch numbers the invoice itself lists. Any two DIFFERENT strings in
+    # this set are known-distinct real batches, so they must stay separate
+    # rows no matter how similar they look to SequenceMatcher. Real case
+    # from a Swastik Scientific invoice: "GRG401158" (ONAMIRI 100) and
+    # "GRG401618" (ONAMIRI 50) are the same manufacturer's sequential
+    # series and score 0.89 similarity — well over the 0.7 merge
+    # threshold — but they are two separate products in two separate
+    # invoice rows. This guard is certainty rather than a heuristic: the
+    # invoice has already told us these are different batches, so no
+    # amount of string similarity should be allowed to collapse them.
+    session_row = db.query(ScanSession).filter(ScanSession.id == session_id).first()
+    invoice_batches: set[str] = set()
+    if session_row:
+        invoice_batches = {
+            (li.batch_no or "").strip().lower()
+            for li in db.query(InvoiceLineItem)
+            .filter(InvoiceLineItem.invoice_id == session_row.invoice_id)
+            .all()
+            if (li.batch_no or "").strip()
+        }
 
     # Pass 1 — exact grouping, same as before.
     exact_groups: dict[tuple[str, str], dict] = {}
@@ -242,11 +268,21 @@ def get_grouped_scan_rows(db: Session, session_id: int) -> list[dict]:
     for g in exact_groups.values():
         target = None
         for m in merged:
+            g_batch = (g["batch_no"] or "").strip().lower()
+            m_batch = (m["batch_no"] or "").strip().lower()
+
+            # Invoice guard — both readings exactly match a batch number
+            # the invoice lists, and they are not the same one. Two real,
+            # distinct batches: keep them as two rows and don't even score
+            # their similarity.
+            if g_batch != m_batch and g_batch in invoice_batches and m_batch in invoice_batches:
+                continue
+
             same_exp = (
                 not g["exp_date"] or not m["exp_date"]
                 or (g["exp_date"] or "").strip() == (m["exp_date"] or "").strip()
             )
-            batch_sim = SequenceMatcher(None, (g["batch_no"] or "").lower(), (m["batch_no"] or "").lower()).ratio()
+            batch_sim = SequenceMatcher(None, g_batch, m_batch).ratio()
             if same_exp and batch_sim >= 0.7:
                 target = m
                 break
