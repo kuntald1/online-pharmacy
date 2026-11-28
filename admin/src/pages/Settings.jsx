@@ -70,7 +70,6 @@ const STORE_FIELDS = [
   { key: "support_email", label: "Support email" },
   { key: "support_phone", label: "Support phone" },
   { key: "business_name", label: "Registered business name" },
-  { key: "low_stock_threshold", label: "Low stock alert threshold (units)" },
 ];
 
 function StoreSettingsCard() {

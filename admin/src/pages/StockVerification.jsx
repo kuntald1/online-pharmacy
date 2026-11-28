@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2 } from "lucide-react";
+import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X } from "lucide-react";
 import Layout from "../components/Layout";
 import Button from "../components/Button";
 import { api } from "../api/client";
@@ -117,6 +117,131 @@ function EditRowModal({ row, onSave, onCancel }) {
   );
 }
 
+// Parses invoice expiry strings like "4/29", "04/2029", "Mar-27", "MAR 2027"
+// into the LAST day of that month — a strip is good through its expiry month.
+function parseExpiry(text) {
+  if (!text) return null;
+  const t = String(text).trim().toUpperCase();
+  const months = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+  let m, y;
+  let mt = t.match(/^(\d{1,2})\s*[\/\-.]\s*(\d{2,4})$/);
+  if (mt) { m = parseInt(mt[1], 10); y = parseInt(mt[2], 10); }
+  else {
+    mt = t.match(/^([A-Z]{3})[A-Z]*\s*[\/\-.\s]\s*(\d{2,4})$/);
+    if (mt) { m = months.indexOf(mt[1]) + 1; y = parseInt(mt[2], 10); }
+  }
+  if (!m || m < 1 || m > 12 || y == null || Number.isNaN(y)) return null;
+  if (y < 100) y += 2000;
+  return new Date(y, m, 0, 23, 59, 59); // day 0 of next month = last day of this one
+}
+
+function getExpiryState(text) {
+  const d = parseExpiry(text);
+  if (!d) return null;
+  const now = new Date();
+  if (d < now) return "expired";
+  const soon = new Date(now.getFullYear(), now.getMonth() + 3, now.getDate());
+  return d <= soon ? "expiring" : null;
+}
+
+// Collects everything that needs attention into one structure — used by
+// the discrepancy popup so the list is always derived from the same
+// compare data as the main table.
+function buildDiscrepancies(invoice, compareResult) {
+  const rows = compareResult?.rows || [];
+  const byBatch = new Map(rows.map((r) => [(r.batch_no || "").trim().toLowerCase(), r]));
+  const missing = [], short = [], excess = [], expired = [], expiring = [];
+  for (const item of invoice.line_items) {
+    if (item.pack_type !== "strip") continue;
+    const r = byBatch.get((item.batch_no || "").trim().toLowerCase());
+    const base = { product: item.product_name, batch: item.batch_no, exp: item.exp_date, expected: item.qty, scanned: r ? r.scanned_qty : 0 };
+    if (!r || r.status === "not_scanned") missing.push(base);
+    else if (r.status === "short") short.push({ ...base, diff: item.qty - r.scanned_qty });
+    else if (r.status === "excess") excess.push({ ...base, diff: r.scanned_qty - item.qty });
+    const ex = getExpiryState(item.exp_date);
+    if (ex === "expired") expired.push(base);
+    else if (ex === "expiring") expiring.push(base);
+  }
+  const unexpected = (compareResult?.unexpected_scans || []).map((u) => ({
+    product: u.medicine_name || "— unassigned —", batch: u.batch_no, exp: u.exp_date, scanned: u.qty,
+  }));
+  return { missing, short, excess, expired, expiring, unexpected };
+}
+
+function DiscrepancySection({ title, tone, rows, columns, empty }) {
+  const tones = {
+    red: "bg-red-50 text-red-800 border-red-200",
+    amber: "bg-amber-50 text-amber-800 border-amber-200",
+    purple: "bg-purple-50 text-purple-800 border-purple-200",
+    gray: "bg-bg text-ink-soft border-border",
+  };
+  return (
+    <div className="border border-border rounded-lg overflow-hidden">
+      <div className={`px-4 py-2 text-sm font-medium border-b ${tones[tone]}`}>
+        {title} <span className="font-normal">({rows.length})</span>
+      </div>
+      {rows.length === 0 ? (
+        <p className="px-4 py-3 text-xs text-ink-soft">{empty}</p>
+      ) : (
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-ink-soft border-b border-border">
+              {columns.map((c) => <th key={c.label} className="px-4 py-2 font-medium">{c.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="border-b border-border last:border-0">
+                {columns.map((c) => <td key={c.label} className="px-4 py-2 text-ink">{c.get(r) ?? "—"}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function DiscrepancyModal({ invoice, compareResult, onClose }) {
+  const d = buildDiscrepancies(invoice, compareResult);
+  const base = [
+    { label: "Product", get: (r) => r.product },
+    { label: "Batch", get: (r) => r.batch },
+    { label: "Exp", get: (r) => r.exp },
+  ];
+  const total = d.missing.length + d.short.length + d.excess.length + d.expired.length + d.unexpected.length;
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-xl w-full max-w-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+          <div>
+            <p className="text-sm font-medium text-ink">Discrepancy report</p>
+            <p className="text-xs text-ink-soft mt-0.5">
+              {invoice.wholesaler_name || "Unknown wholesaler"} · Invoice {invoice.invoice_no || "—"} · {total} issue{total === 1 ? "" : "s"}
+            </p>
+          </div>
+          <button onClick={onClose} className="text-ink-soft hover:text-ink"><X size={18} /></button>
+        </div>
+        <div className="p-5 space-y-4 overflow-y-auto">
+          {!compareResult && <p className="text-sm text-ink-soft">No scanning has started for this invoice yet.</p>}
+          <DiscrepancySection title="Not scanned / missing" tone="gray" rows={d.missing}
+            columns={[...base, { label: "Invoice qty", get: (r) => r.expected }]} empty="Nothing missing." />
+          <DiscrepancySection title="Under-scanned (less than invoice)" tone="red" rows={d.short}
+            columns={[...base, { label: "Invoice", get: (r) => r.expected }, { label: "Scanned", get: (r) => r.scanned }, { label: "Short by", get: (r) => r.diff }]} empty="None." />
+          <DiscrepancySection title="Over-scanned (more than invoice)" tone="amber" rows={d.excess}
+            columns={[...base, { label: "Invoice", get: (r) => r.expected }, { label: "Scanned", get: (r) => r.scanned }, { label: "Extra", get: (r) => r.diff }]} empty="None." />
+          <DiscrepancySection title="Not on this invoice (new items)" tone="purple" rows={d.unexpected}
+            columns={[...base, { label: "Scanned", get: (r) => r.scanned }]} empty="None." />
+          <DiscrepancySection title="Expired" tone="red" rows={d.expired}
+            columns={[...base, { label: "Invoice qty", get: (r) => r.expected }]} empty="No expired items." />
+          <DiscrepancySection title="Expiring within 3 months" tone="amber" rows={d.expiring}
+            columns={[...base, { label: "Invoice qty", get: (r) => r.expected }]} empty="None." />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function StockVerification() {
   const [invoice, setInvoice] = useState(null);
   const [recentInvoices, setRecentInvoices] = useState([]);
@@ -125,6 +250,7 @@ export default function StockVerification() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [editingRow, setEditingRow] = useState(null);
+  const [showDiscrepancies, setShowDiscrepancies] = useState(false);
 
   // Mobile-app scanning progress for the currently open invoice — lets an
   // admin see what's been scanned on a phone without opening the mobile
@@ -525,6 +651,14 @@ export default function StockVerification() {
                             : selectable
                               ? "hover:bg-bg"
                               : ""
+                      } ${
+                        !justScanned && !isAimed && item.pack_type === "strip"
+                          ? compareRow?.status === "short"
+                            ? "bg-red-50"
+                            : compareRow?.status === "excess"
+                              ? "bg-amber-50"
+                              : ""
+                          : ""
                       } ${selectable ? "cursor-pointer" : ""}`}
                     >
                       <td className="px-4 py-3 text-ink">
@@ -540,7 +674,12 @@ export default function StockVerification() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-ink-soft">{item.batch_no || "—"}</td>
-                      <td className="px-4 py-3 text-ink-soft">{item.exp_date || "—"}</td>
+                      <td className="px-4 py-3 text-ink-soft">
+                        {item.exp_date || "—"}
+                        {getExpiryState(item.exp_date) === "expired" && (
+                          <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-100 text-red-800">EXPIRED</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <PackTypeBadge type={item.pack_type} />
                         <span className="text-xs text-ink-soft ml-1.5">{item.pack}</span>
@@ -600,7 +739,7 @@ export default function StockVerification() {
                     blank; the Edit button now lets an admin assign a real product
                     name and correct the batch directly, if needed. */}
                 {compareResult?.unexpected_scans.map((row, idx) => (
-                  <tr key={`unexpected-${idx}`} className="border-b border-border last:border-0 bg-red/5">
+                  <tr key={`unexpected-${idx}`} className="border-b border-border last:border-0 bg-purple-50">
                     <td className="px-4 py-3 text-ink-soft italic">{row.medicine_name || "— unassigned —"}</td>
                     <td className="px-4 py-3 text-ink">{row.batch_no || "—"}</td>
                     <td className="px-4 py-3 text-ink-soft">{row.exp_date || "—"}</td>
@@ -608,8 +747,8 @@ export default function StockVerification() {
                     <td className="px-4 py-3 text-ink-soft">—</td>
                     <td className="px-4 py-3 text-ink font-medium">{row.qty}</td>
                     <td className="px-4 py-3">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800">
-                        Not on invoice
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800">
+                        New · not on invoice
                       </span>
                     </td>
                     <td className="px-4 py-3 text-ink-soft">{row.attempts_taken || "—"}</td>
@@ -646,8 +785,25 @@ export default function StockVerification() {
               </tbody>
             </table>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-ink-soft">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-red-100 border border-red-200" />Under-scanned</span>
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-100 border border-amber-200" />Over-scanned</span>
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-purple-100 border border-purple-200" />New, not on invoice</span>
+            </div>
+            <button
+              onClick={() => setShowDiscrepancies(true)}
+              className="flex items-center gap-1.5 text-sm text-teal-dark underline hover:text-teal"
+            >
+              <AlertTriangle size={14} /> View discrepancy report
+            </button>
+          </div>
           {error && <p className="text-red text-sm">{error}</p>}
         </div>
+      )}
+
+      {showDiscrepancies && invoice && (
+        <DiscrepancyModal invoice={invoice} compareResult={compareResult} onClose={() => setShowDiscrepancies(false)} />
       )}
 
       {editingRow && (
