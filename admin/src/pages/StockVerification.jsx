@@ -518,14 +518,26 @@ export default function StockVerification() {
                       onClick={selectable ? () => toggleRowSelection(item) : undefined}
                       title={selectable ? "Click to scan only this row on the phone" : undefined}
                       className={`border-b border-border last:border-0 transition-colors duration-700 ${
-                        justScanned ? "bg-teal-light" : isAimed ? "bg-blue-light" : ""
+                        justScanned
+                          ? "bg-teal-light"
+                          : isAimed
+                            ? "bg-blue-light shadow-[inset_4px_0_0_0_#1FAFE8]"
+                            : selectable
+                              ? "hover:bg-bg"
+                              : ""
                       } ${selectable ? "cursor-pointer" : ""}`}
                     >
                       <td className="px-4 py-3 text-ink">
-                        {isAimed && (
-                          <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue mr-2 align-middle" />
+                        {isAimed ? (
+                          <span className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold tracking-wide uppercase px-1.5 py-0.5 rounded bg-blue text-white">
+                              Scanning
+                            </span>
+                            <span className="font-semibold text-blue-dark">{item.product_name}</span>
+                          </span>
+                        ) : (
+                          item.product_name
                         )}
-                        {item.product_name}
                       </td>
                       <td className="px-4 py-3 text-ink-soft">{item.batch_no || "—"}</td>
                       <td className="px-4 py-3 text-ink-soft">{item.exp_date || "—"}</td>
