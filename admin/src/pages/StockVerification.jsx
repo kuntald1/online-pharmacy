@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2 } from "lucide-react";
 import Layout from "../components/Layout";
 import Button from "../components/Button";
@@ -134,6 +134,14 @@ export default function StockVerification() {
   const [compareResult, setCompareResult] = useState(null);
   const [loadingScanProgress, setLoadingScanProgress] = useState(false);
 
+  // Which rows just had their Scan Qty go up. Without this, a scan on the
+  // phone changes one number in a table of seventeen and nobody watching
+  // the screen can tell which — the poll below refreshes silently by
+  // design, so the change is otherwise invisible. Keyed by batch number,
+  // the same key the compare rows are matched to line items on.
+  const [flashedBatches, setFlashedBatches] = useState(() => new Set());
+  const prevScanQtyRef = useRef(null);
+
   // Loads the recent-invoices list on page load (and again after returning
   // to the upload screen) — this is what lets someone open this page on a
   // different device, or after a refresh, and find an invoice that was
@@ -170,11 +178,16 @@ export default function StockVerification() {
     setLoadingScanProgress(true);
     setScanSession(null);
     setCompareResult(null);
+    setFlashedBatches(new Set());
+    prevScanQtyRef.current = null;
     try {
       const session = await api.get(`/api/stock/invoices/${invoiceId}/latest-session`);
       setScanSession(session);
       const compare = await api.get(`/api/stock/scan-sessions/${session.id}/compare`);
       setCompareResult(compare);
+      // Seed the baseline WITHOUT flashing: on first open every row would
+      // otherwise look like it had just changed.
+      prevScanQtyRef.current = buildScanQtyMap(compare);
     } catch {
       // no scan session yet — leave scanSession/compareResult as null
     } finally {
@@ -191,9 +204,66 @@ export default function StockVerification() {
       setScanSession(session);
       const compare = await api.get(`/api/stock/scan-sessions/${session.id}/compare`);
       setCompareResult(compare);
+      flagRowsThatWentUp(compare);
     } catch {
       // scanning may not have started yet, or session hasn't changed — fine either way
     }
+  }
+
+  /** Aims the phone at one row, or clears the aim by clicking it again.
+   *
+   *  The choice is stored on the scan session server-side rather than in
+   *  this page's state, because the phone has no other way to learn it —
+   *  the two screens are separate devices that only meet at the backend.
+   *  The response is the authoritative session, so the row lights up at
+   *  once instead of waiting for the next four-second poll. */
+  async function toggleRowSelection(item) {
+    if (!scanSession || item.pack_type !== "strip") return;
+    const nextId = scanSession.selected_line_item_id === item.id ? null : item.id;
+    try {
+      const updated = await api.patch(
+        `/api/stock/scan-sessions/${scanSession.id}/selection`,
+        { line_item_id: nextId },
+      );
+      setScanSession(updated);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function buildScanQtyMap(compare) {
+    const map = new Map();
+    for (const row of compare?.rows || []) {
+      map.set((row.batch_no || "").trim().toLowerCase(), row.scanned_qty);
+    }
+    return map;
+  }
+
+  /** Compares this poll's quantities against the previous poll's and
+   *  briefly highlights any row that went up, so a scan happening on a
+   *  phone in someone's hand is visible on the screen across the room.
+   *  Only increases count — an edit or delete that lowers a quantity
+   *  isn't the "a strip was just counted" event this is signalling. */
+  function flagRowsThatWentUp(compare) {
+    const next = buildScanQtyMap(compare);
+    const prev = prevScanQtyRef.current;
+    prevScanQtyRef.current = next;
+    if (!prev) return;
+
+    const wentUp = [];
+    for (const [batchKey, qty] of next) {
+      if (qty > (prev.get(batchKey) ?? 0)) wentUp.push(batchKey);
+    }
+    if (wentUp.length === 0) return;
+
+    setFlashedBatches((current) => new Set([...current, ...wentUp]));
+    window.setTimeout(() => {
+      setFlashedBatches((current) => {
+        const remaining = new Set(current);
+        wentUp.forEach((key) => remaining.delete(key));
+        return remaining;
+      });
+    }, 5000);
   }
 
   // Deletes every underlying scan that got merged into this displayed
@@ -383,6 +453,31 @@ export default function StockVerification() {
                     </span>
                   )}
                 </p>
+                {/* Says plainly what the phone will accept right now, so
+                    nobody has to infer it from a highlighted row. */}
+                {(() => {
+                  const aimed = invoice.line_items.find(
+                    (li) => li.id === scanSession.selected_line_item_id,
+                  );
+                  return aimed ? (
+                    <span className="ml-auto flex items-center gap-2 text-xs">
+                      <span className="text-ink-soft">Phone is scanning only</span>
+                      <span className="px-2 py-1 rounded bg-blue-light text-blue-dark font-medium">
+                        {aimed.product_name}
+                      </span>
+                      <button
+                        onClick={() => toggleRowSelection(aimed)}
+                        className="text-ink-soft underline hover:text-ink"
+                      >
+                        scan any row
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="ml-auto text-xs text-ink-soft">
+                      Click a strip row to scan only that row
+                    </span>
+                  );
+                })()}
               </>
             ) : (
               <>
@@ -410,12 +505,28 @@ export default function StockVerification() {
               </thead>
               <tbody>
                 {invoice.line_items.map((item) => {
+                  const batchKey = (item.batch_no || "").trim().toLowerCase();
                   const compareRow = compareResult?.rows.find(
-                    (r) => (r.batch_no || "").trim().toLowerCase() === (item.batch_no || "").trim().toLowerCase()
+                    (r) => (r.batch_no || "").trim().toLowerCase() === batchKey
                   );
+                  const justScanned = flashedBatches.has(batchKey);
+                  const isAimed = scanSession?.selected_line_item_id === item.id;
+                  const selectable = item.pack_type === "strip" && !!scanSession;
                   return (
-                    <tr key={item.id} className="border-b border-border last:border-0">
-                      <td className="px-4 py-3 text-ink">{item.product_name}</td>
+                    <tr
+                      key={item.id}
+                      onClick={selectable ? () => toggleRowSelection(item) : undefined}
+                      title={selectable ? "Click to scan only this row on the phone" : undefined}
+                      className={`border-b border-border last:border-0 transition-colors duration-700 ${
+                        justScanned ? "bg-teal-light" : isAimed ? "bg-blue-light" : ""
+                      } ${selectable ? "cursor-pointer" : ""}`}
+                    >
+                      <td className="px-4 py-3 text-ink">
+                        {isAimed && (
+                          <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue mr-2 align-middle" />
+                        )}
+                        {item.product_name}
+                      </td>
                       <td className="px-4 py-3 text-ink-soft">{item.batch_no || "—"}</td>
                       <td className="px-4 py-3 text-ink-soft">{item.exp_date || "—"}</td>
                       <td className="px-4 py-3">
@@ -439,7 +550,9 @@ export default function StockVerification() {
                       <td className="px-4 py-3 text-ink-soft">{compareRow?.scanned_by_label || "—"}</td>
                       <td className="px-4 py-3">
                         {item.pack_type === "strip" && (
-                          <div className="flex items-center gap-2">
+                          // Stops edit/delete from also toggling the row's
+                          // aim — the whole row is a click target now.
+                          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                             <button
                               onClick={() =>
                                 openEditModal({

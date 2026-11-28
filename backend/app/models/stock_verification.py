@@ -29,8 +29,30 @@ class ScanSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    # The invoice line the web page has aimed the phone at, so the two
+    # screens act as one tool: pick a row on the web, scan on the phone,
+    # and only that row can take the count. Null means free scanning —
+    # a scan is matched against every line on the invoice.
+    #
+    # It lives here, on the session, rather than in the browser, because
+    # the web page and the phone are separate devices that share nothing
+    # but this backend.
+    #
+    # selected_by_user_id records WHO aimed it. A session is deliberately
+    # shared (see start_scan_session) — two employees can scan the same
+    # invoice at once — so one person's choice must not silently
+    # constrain another person's scanning. The API only reveals the
+    # selection to the user who made it; to everyone else the session
+    # reads as free scanning.
+    selected_line_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("invoice_line_items.id"), nullable=True
+    )
+    selected_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True
+    )
+
     invoice: Mapped["Invoice"] = relationship()
-    employee: Mapped["User"] = relationship()
+    employee: Mapped["User"] = relationship(foreign_keys=[employee_id])
     strip_scans: Mapped[list["StripScanRecord"]] = relationship(back_populates="session", order_by="StripScanRecord.sequence_no")
 
 

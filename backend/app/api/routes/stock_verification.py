@@ -6,12 +6,12 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.database import get_db
 from app.models.user import User
 from app.models.stock_verification import ScanSession
-from app.models.invoice import Invoice
+from app.models.invoice import Invoice, InvoiceLineItem
 from app.models.enums import ScanSessionStatus
 from app.schemas.stock_verification import (
     InvoiceOut, InvoiceSummaryOut, ScanSessionOut, StripScanResultOut,
     GroupedScanRowOut, CompareResultOut, ManualStripScanIn,
-    DeleteScannedBatchIn, EditScannedBatchIn,
+    DeleteScannedBatchIn, EditScannedBatchIn, SelectLineItemIn,
 )
 from app.services.stock_verification_extraction import extract_and_save_invoice_for_verification, StockVerificationInvoiceExtractionError
 from app.services.strip_scan import (
@@ -23,6 +23,31 @@ from app.api.deps import get_current_user, require_admin
 router = APIRouter(prefix="/api/stock", tags=["stock-verification"])
 
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"}
+
+
+def session_out(session: ScanSession, user: User) -> ScanSessionOut:
+    """Serializes a session FOR ONE CALLER.
+
+    Every ScanSessionOut goes through here rather than being returned
+    straight from the ORM, because the selected line item is per-user
+    even though the session is shared. A session is deliberately joined
+    rather than duplicated (see start_scan_session), so two employees
+    can be scanning one invoice at the same time; if employee A aims the
+    web page at one row, employee B's phone must not quietly start
+    rejecting every strip that isn't that row. So A sees the selection
+    and B sees None, which lands B in ordinary free-scan mode."""
+    return ScanSessionOut(
+        id=session.id,
+        invoice_id=session.invoice_id,
+        status=session.status.value if hasattr(session.status, "value") else session.status,
+        created_at=session.created_at,
+        completed_at=session.completed_at,
+        selected_line_item_id=(
+            session.selected_line_item_id
+            if session.selected_by_user_id == user.id
+            else None
+        ),
+    )
 MAX_FILE_SIZE = 15 * 1024 * 1024  # 15MB
 
 
@@ -131,13 +156,13 @@ def start_scan_session(
             existing.completed_at = None
             db.commit()
             db.refresh(existing)
-        return existing
+        return session_out(existing, admin)
 
     session = ScanSession(invoice_id=invoice_id, employee_id=admin.id)
     db.add(session)
     db.commit()
     db.refresh(session)
-    return session
+    return session_out(session, admin)
 
 
 # NOTE: the paid, Claude-based per-strip endpoint that used to live here
@@ -165,7 +190,7 @@ def get_invoice_scan_session(
     )
     if not session:
         raise HTTPException(status_code=404, detail="No scanning has started for this invoice yet")
-    return session
+    return session_out(session, admin)
 
 
 @router.post("/scan-sessions/{session_id}/scan-strip-manual", response_model=StripScanResultOut)
@@ -211,7 +236,7 @@ def get_latest_session_for_invoice(
     )
     if not session:
         raise HTTPException(status_code=404, detail="No scanning has started for this invoice yet")
-    return session
+    return session_out(session, admin)
 
 
 @router.get("/scan-sessions/{session_id}", response_model=ScanSessionOut)
@@ -224,7 +249,51 @@ def get_scan_session(
     session = db.get(ScanSession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Scan session not found")
-    return session
+    return session_out(session, admin)
+
+
+@router.patch("/scan-sessions/{session_id}/selection", response_model=ScanSessionOut)
+def select_line_item(
+    session_id: int,
+    body: SelectLineItemIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Aims this caller's phone at one invoice line, or clears the aim.
+
+    The web page calls this when a row is clicked; the phone reads the
+    result back through any of the session endpoints and restricts
+    matching to that row. Passing line_item_id = null returns to free
+    scanning across the whole invoice.
+
+    The caller is recorded, and only the caller is shown the selection
+    afterwards — see session_out() above for why a shared session makes
+    that necessary."""
+    session = db.get(ScanSession, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Scan session not found")
+
+    if body.line_item_id is None:
+        session.selected_line_item_id = None
+        session.selected_by_user_id = None
+    else:
+        line_item = db.get(InvoiceLineItem, body.line_item_id)
+        if not line_item:
+            raise HTTPException(status_code=404, detail="Invoice line item not found")
+        # Guard against aiming at a line from a different invoice — the
+        # phone would then reject every strip in the box with no visible
+        # reason why.
+        if line_item.invoice_id != session.invoice_id:
+            raise HTTPException(
+                status_code=422,
+                detail="That line item belongs to a different invoice",
+            )
+        session.selected_line_item_id = line_item.id
+        session.selected_by_user_id = admin.id
+
+    db.commit()
+    db.refresh(session)
+    return session_out(session, admin)
 
 
 @router.get("/scan-sessions/{session_id}/rows", response_model=list[GroupedScanRowOut])
@@ -257,9 +326,14 @@ def complete_scan_session(
         raise HTTPException(status_code=404, detail="Scan session not found")
     session.status = ScanSessionStatus.completed
     session.completed_at = datetime.utcnow()
+    # Scanning is over, so the aim is stale — leaving it set would have
+    # the next person's phone silently rejecting strips for a row chosen
+    # during a session that has already been closed.
+    session.selected_line_item_id = None
+    session.selected_by_user_id = None
     db.commit()
     db.refresh(session)
-    return session
+    return session_out(session, admin)
 
 
 @router.get("/scan-sessions/{session_id}/compare", response_model=CompareResultOut)

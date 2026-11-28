@@ -55,8 +55,21 @@ class ScanSessionOut(BaseModel):
     created_at: datetime
     completed_at: datetime | None = None
 
+    # The line item this caller has aimed the phone at, or None for free
+    # scanning. Deliberately NOT a straight copy of the column: a session
+    # is shared between employees, so the route masks another user's
+    # selection to None rather than letting it constrain this caller.
+    # See session_out() in api/routes/stock_verification.py.
+    selected_line_item_id: int | None = None
+
     class Config:
         from_attributes = True
+
+
+class SelectLineItemIn(BaseModel):
+    """Aims the phone at one invoice line, or clears the aim. None means
+    free scanning: every line on the invoice is a candidate again."""
+    line_item_id: int | None = None
 
 
 class StripScanOut(BaseModel):
