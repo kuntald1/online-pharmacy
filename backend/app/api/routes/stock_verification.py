@@ -6,13 +6,13 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.models.user import User
-from app.models.stock_verification import ScanSession
+from app.models.stock_verification import ScanSession, StripScanRecord
 from app.models.invoice import Invoice, InvoiceLineItem
 from app.models.enums import PackType, ScanSessionStatus
 from app.schemas.stock_verification import (
     InvoiceOut, InvoiceSummaryOut, ScanSessionOut, StripScanResultOut,
     GroupedScanRowOut, CompareResultOut, ManualStripScanIn,
-    DeleteScannedBatchIn, EditScannedBatchIn, SelectLineItemIn, LineItemUpdateIn,
+    DeleteScannedBatchIn, EditScannedBatchIn, SelectLineItemIn, LineItemUpdateIn, InvoiceRenameIn,
 )
 from app.services.stock_verification_extraction import extract_and_save_invoice_for_verification, StockVerificationInvoiceExtractionError
 from app.services.strip_scan import (
@@ -516,3 +516,52 @@ def delete_line_item(
     db.delete(item)
     db.commit()
     return {"deleted": True, "scans_removed": removed_scans}
+
+
+@router.patch("/invoices/{invoice_id}", response_model=InvoiceSummaryOut)
+def rename_invoice(
+    invoice_id: int,
+    body: InvoiceRenameIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Edits the invoice's display name (wholesaler) and/or invoice number."""
+    inv = db.query(Invoice).options(joinedload(Invoice.line_items)).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if body.wholesaler_name is not None:
+        if not body.wholesaler_name.strip():
+            raise HTTPException(status_code=400, detail="Name can't be empty")
+        inv.wholesaler_name = body.wholesaler_name.strip()
+    if body.invoice_no is not None:
+        inv.invoice_no = body.invoice_no.strip() or None
+    db.commit()
+    return InvoiceSummaryOut(
+        id=inv.id, wholesaler_name=inv.wholesaler_name, invoice_no=inv.invoice_no,
+        invoice_date=inv.invoice_date, created_at=inv.created_at,
+        line_item_count=len(inv.line_items),
+    )
+
+
+@router.delete("/invoices/{invoice_id}")
+def delete_invoice(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Deletes an invoice with its rows, scan sessions and every scan."""
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    sessions = db.query(ScanSession).filter(ScanSession.invoice_id == invoice_id).all()
+    session_ids = [x.id for x in sessions]
+    for sess in sessions:
+        sess.selected_line_item_id = None
+    db.flush()
+    if session_ids:
+        db.query(StripScanRecord).filter(StripScanRecord.session_id.in_(session_ids)).delete(synchronize_session=False)
+        db.query(ScanSession).filter(ScanSession.id.in_(session_ids)).delete(synchronize_session=False)
+    db.query(InvoiceLineItem).filter(InvoiceLineItem.invoice_id == invoice_id).delete(synchronize_session=False)
+    db.delete(inv)
+    db.commit()
+    return {"deleted": True}

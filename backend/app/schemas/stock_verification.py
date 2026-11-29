@@ -160,3 +160,8 @@ class LineItemUpdateIn(BaseModel):
     pack: str | None = None
     pack_type: str | None = None  # strip | bottle | unit | other
     qty: int | None = None
+
+
+class InvoiceRenameIn(BaseModel):
+    wholesaler_name: str | None = None
+    invoice_no: str | None = None

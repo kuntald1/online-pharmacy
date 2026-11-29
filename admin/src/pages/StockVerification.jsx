@@ -141,6 +141,42 @@ function EditRowModal({ row, onSave, onCancel, hasSession }) {
   );
 }
 
+function RenameInvoiceModal({ inv, onSave, onCancel }) {
+  const [name, setName] = useState(inv.wholesaler_name || "");
+  const [no, setNo] = useState(inv.invoice_no || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function submit() {
+    if (!name.trim()) return;
+    setBusy(true); setErr("");
+    try { await onSave({ wholesaler_name: name.trim(), invoice_no: no.trim() }); }
+    catch (e) { setErr(e.message || "Could not save"); setBusy(false); }
+  }
+  const input = "w-full border border-border rounded-lg px-3 py-2 text-sm";
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl p-6 w-full max-w-sm space-y-4">
+        <h3 className="text-base font-semibold text-ink">Edit invoice name</h3>
+        <div>
+          <label className="text-xs text-ink-soft block mb-1">Name (wholesaler)</label>
+          <input className={input} value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-xs text-ink-soft block mb-1">Invoice no.</label>
+          <input className={input} value={no} onChange={(e) => setNo(e.target.value)} />
+        </div>
+        {err && <p className="text-sm text-red">{err}</p>}
+        <div className="flex items-center justify-end gap-3">
+          <button onClick={onCancel} disabled={busy} className="text-sm text-ink-soft px-3 py-2">Cancel</button>
+          <Button onClick={submit} disabled={busy || !name.trim()}>
+            {busy ? <Loader2 size={14} className="animate-spin" /> : "Save"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Our own confirmation box, used instead of the browser's confirm().
 function ConfirmModal({ dialog, onClose }) {
   const [busy, setBusy] = useState(false);
@@ -232,9 +268,10 @@ function buildDiscrepancies(invoice, compareResult) {
 
 function DiscrepancySection({ title, tone, rows, columns, empty, checked, onToggle }) {
   const tones = {
-    red: "bg-red-50 text-red-800 border-red-200",
-    amber: "bg-amber-50 text-amber-800 border-amber-200",
-    purple: "bg-purple-50 text-purple-800 border-purple-200",
+    // Same solid colours as the legend swatches under the main table.
+    red: "bg-red-500 text-white border-red-600",
+    amber: "bg-amber-400 text-ink border-amber-500",
+    purple: "bg-purple-500 text-white border-purple-600",
     gray: "bg-bg text-ink-soft border-border",
   };
   return (
@@ -367,6 +404,7 @@ export default function StockVerification() {
   const [editingRow, setEditingRow] = useState(null);
   const [showDiscrepancies, setShowDiscrepancies] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
+  const [renaming, setRenaming] = useState(null);
 
   // Mobile-app scanning progress for the currently open invoice — lets an
   // admin see what's been scanned on a phone without opening the mobile
@@ -511,6 +549,23 @@ export default function StockVerification() {
   // Custom confirmation box (replaces the browser's confirm()).
   function askConfirm({ title, message, confirmLabel, onConfirm }) {
     setConfirmDialog({ title, message, confirmLabel: confirmLabel || "Delete", onConfirm });
+  }
+
+  function askDeleteInvoice(inv) {
+    askConfirm({
+      title: "Delete this invoice?",
+      message: `"${inv.wholesaler_name || "Unknown wholesaler"}" (Invoice ${inv.invoice_no || "—"}) with all ${inv.line_item_count} rows and every scan will be removed. This can't be undone.`,
+      onConfirm: async () => {
+        await api.delete(`/api/stock/invoices/${inv.id}`);
+        setRecentInvoices((list) => list.filter((x) => x.id !== inv.id));
+      },
+    });
+  }
+
+  async function saveRename(form) {
+    const updated = await api.patch(`/api/stock/invoices/${renaming.id}`, form);
+    setRecentInvoices((list) => list.map((x) => (x.id === updated.id ? updated : x)));
+    setRenaming(null);
   }
 
   // Deletes only the scans of a row that is NOT on the invoice (the purple rows).
@@ -672,27 +727,36 @@ export default function StockVerification() {
             ) : (
               <div className="bg-white rounded-xl border border-border divide-y divide-border">
                 {recentInvoices.map((inv) => (
-                  <button
-                    key={inv.id}
-                    onClick={() => openInvoice(inv.id)}
-                    disabled={openingInvoiceId === inv.id}
-                    className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-bg transition-colors disabled:opacity-60"
-                  >
-                    <div className="flex items-center gap-3">
-                      <FileText size={16} className="text-ink-soft shrink-0" />
-                      <div>
-                        <p className="text-sm text-ink">{inv.wholesaler_name || "Unknown wholesaler"}</p>
-                        <p className="text-xs text-ink-soft mt-0.5">
-                          Invoice {inv.invoice_no || "—"} · {inv.line_item_count} items
-                        </p>
+                  <div key={inv.id} className="flex items-center hover:bg-bg transition-colors">
+                    <button
+                      onClick={() => openInvoice(inv.id)}
+                      disabled={openingInvoiceId === inv.id}
+                      className="flex-1 flex items-center justify-between px-4 py-3 text-left disabled:opacity-60"
+                    >
+                      <div className="flex items-center gap-3">
+                        <FileText size={16} className="text-ink-soft shrink-0" />
+                        <div>
+                          <p className="text-sm text-ink">{inv.wholesaler_name || "Unknown wholesaler"}</p>
+                          <p className="text-xs text-ink-soft mt-0.5">
+                            Invoice {inv.invoice_no || "—"} · {inv.line_item_count} items
+                          </p>
+                        </div>
                       </div>
+                      {openingInvoiceId === inv.id ? (
+                        <Loader2 size={16} className="animate-spin text-teal shrink-0" />
+                      ) : (
+                        <ChevronRight size={16} className="text-ink-soft shrink-0" />
+                      )}
+                    </button>
+                    <div className="flex items-center gap-3 pr-4">
+                      <button onClick={() => setRenaming(inv)} className="text-ink-soft hover:text-teal" title="Edit invoice name">
+                        <Pencil size={14} />
+                      </button>
+                      <button onClick={() => askDeleteInvoice(inv)} className="text-ink-soft hover:text-red" title="Delete this invoice">
+                        <Trash2 size={14} />
+                      </button>
                     </div>
-                    {openingInvoiceId === inv.id ? (
-                      <Loader2 size={16} className="animate-spin text-teal shrink-0" />
-                    ) : (
-                      <ChevronRight size={16} className="text-ink-soft shrink-0" />
-                    )}
-                  </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -960,6 +1024,8 @@ export default function StockVerification() {
       {editingRow && (
         <EditRowModal row={editingRow} hasSession={!!scanSession} onCancel={() => setEditingRow(null)} onSave={handleSaveEdit} />
       )}
+
+      {renaming && <RenameInvoiceModal inv={renaming} onSave={saveRename} onCancel={() => setRenaming(null)} />}
 
       {confirmDialog && <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />}
     </Layout>
