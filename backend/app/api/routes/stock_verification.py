@@ -19,6 +19,7 @@ from app.services.strip_scan import (
     get_grouped_scan_rows, compare_session, save_manual_scan,
     delete_scanned_batch, edit_scanned_batch, StripScanError,
 )
+from app.services.stock_export import build_invoice_xlsx
 from app.api.deps import get_current_user, require_admin
 from app.services.discrepancy_report import filter_sections, build_report, render_pdf, send_report_email, EmailNotConfigured
 
@@ -565,3 +566,22 @@ def delete_invoice(
     db.delete(inv)
     db.commit()
     return {"deleted": True}
+
+
+@router.get("/invoices/{invoice_id}/export.xlsx")
+def export_invoice_excel(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Excel copy of the stock-check table (works before scanning too —
+    scan columns are then zero)."""
+    inv = db.query(Invoice).options(joinedload(Invoice.line_items)).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    safe = "".join(ch for ch in (inv.invoice_no or str(inv.id)) if ch.isalnum() or ch in "-_") or str(inv.id)
+    return Response(
+        content=build_invoice_xlsx(db, inv),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="stock_check_{safe}.xlsx"'},
+    )

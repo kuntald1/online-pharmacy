@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail } from "lucide-react";
+import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail, FileSpreadsheet } from "lucide-react";
 import Layout from "../components/Layout";
 import Button from "../components/Button";
 import { api } from "../api/client";
@@ -405,6 +405,7 @@ export default function StockVerification() {
   const [showDiscrepancies, setShowDiscrepancies] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [renaming, setRenaming] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
   // Mobile-app scanning progress for the currently open invoice — lets an
   // admin see what's been scanned on a phone without opening the mobile
@@ -549,6 +550,26 @@ export default function StockVerification() {
   // Custom confirmation box (replaces the browser's confirm()).
   function askConfirm({ title, message, confirmLabel, onConfirm }) {
     setConfirmDialog({ title, message, confirmLabel: confirmLabel || "Delete", onConfirm });
+  }
+
+  async function exportExcel() {
+    setExporting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/stock/invoices/${invoice.id}/export.xlsx`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("pillpoints_admin_token")}` },
+      });
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `stock_check_${invoice.invoice_no || invoice.id}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExporting(false);
+    }
   }
 
   function askDeleteInvoice(inv) {
@@ -773,7 +794,16 @@ export default function StockVerification() {
                 Invoice {invoice.invoice_no || "—"} · {invoice.invoice_date || "—"}
               </p>
             </div>
-            <Button variant="secondary" onClick={() => setInvoice(null)}>Upload another</Button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={exportExcel}
+                disabled={exporting}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-sm text-ink hover:bg-bg disabled:opacity-60"
+              >
+                {exporting ? <Loader2 size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />} Export to Excel
+              </button>
+              <Button variant="secondary" onClick={() => setInvoice(null)}>Upload another</Button>
+            </div>
           </div>
 
           <div className="bg-white rounded-xl border border-border p-4 flex items-center gap-3">
