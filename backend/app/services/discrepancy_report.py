@@ -3,6 +3,7 @@ list of problems (missing / short / excess / new / expired) from the same
 compare_session() data the admin page shows, renders it as a PDF, and can
 email it. Expiry parsing mirrors the admin page's popup."""
 import calendar
+from pathlib import Path
 import re
 import smtplib
 from datetime import datetime
@@ -111,7 +112,15 @@ def render_pdf(report: dict) -> bytes:
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
     total = sum(len(rows) for key, name, rows, _, _ in report["sections"] if key != "expiring")
-    story = [
+    story = []
+    logo_path = Path(__file__).resolve().parent.parent / "assets" / "healthycian_logo_wide.png"
+    if logo_path.exists():
+        from reportlab.platypus import Image as RLImage
+        w = 70 * mm
+        logo = RLImage(str(logo_path), width=w, height=w * 221 / 880)
+        logo.hAlign = "LEFT"
+        story += [logo, Spacer(1, 4 * mm)]
+    story += [
         Paragraph("Stock Verification — Discrepancy Report", styles["Title"]),
         Paragraph(f"{report['wholesaler']} · Invoice {report['invoice_no']} · {report['invoice_date']}", styles["Normal"]),
         Paragraph(f"Generated {report['generated']} · {total} issue(s)", styles["Normal"]),
