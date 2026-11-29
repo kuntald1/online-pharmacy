@@ -100,6 +100,7 @@ def list_invoices(
             invoice_date=inv.invoice_date,
             created_at=inv.created_at,
             line_item_count=len(inv.line_items),
+            total_amount=float(inv.total_amount) if inv.total_amount is not None else None,
         )
         for inv in invoices
     ]
@@ -479,6 +480,18 @@ def update_line_item(
         if body.qty < 0:
             raise HTTPException(status_code=400, detail="Qty can't be negative")
         item.qty = body.qty
+    if body.mfg_date is not None:
+        item.mfg_date = body.mfg_date.strip() or None
+    if body.hsn_code is not None:
+        item.hsn_code = body.hsn_code.strip() or None
+    if body.clear_prices:
+        item.mrp = item.rate = item.disc_percent = item.taxable_value = None
+    for field in ("mrp", "rate", "disc_percent", "taxable_value"):
+        value = getattr(body, field)
+        if value is not None:
+            if value < 0:
+                raise HTTPException(status_code=400, detail=f"{field} can't be negative")
+            setattr(item, field, value)
     db.commit()
     invoice = (
         db.query(Invoice).options(joinedload(Invoice.line_items))
@@ -536,11 +549,24 @@ def rename_invoice(
         inv.wholesaler_name = body.wholesaler_name.strip()
     if body.invoice_no is not None:
         inv.invoice_no = body.invoice_no.strip() or None
+    for field in ("invoice_date", "buyer_name", "buyer_gstin", "buyer_address", "buyer_phone", "place_of_supply"):
+        value = getattr(body, field)
+        if value is not None:
+            setattr(inv, field, value.strip() or None)
+    if body.clear_amounts:
+        inv.taxable_total = inv.gst_percent = inv.gst_amount = inv.total_amount = None
+    for field in ("taxable_total", "gst_percent", "gst_amount", "total_amount"):
+        value = getattr(body, field)
+        if value is not None:
+            if value < 0:
+                raise HTTPException(status_code=400, detail=f"{field} can't be negative")
+            setattr(inv, field, value)
     db.commit()
     return InvoiceSummaryOut(
         id=inv.id, wholesaler_name=inv.wholesaler_name, invoice_no=inv.invoice_no,
         invoice_date=inv.invoice_date, created_at=inv.created_at,
         line_item_count=len(inv.line_items),
+        total_amount=float(inv.total_amount) if inv.total_amount is not None else None,
     )
 
 

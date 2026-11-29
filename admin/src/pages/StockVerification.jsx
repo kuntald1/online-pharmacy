@@ -6,6 +6,10 @@ import { api } from "../api/client";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
+const money = (v) => (v === null || v === undefined || v === "" ? "—" : Number(v).toFixed(2));
+// "" -> null, otherwise a number (used when sending edited money fields).
+const numOrNull = (v) => (String(v).trim() === "" || isNaN(Number(v)) ? null : Number(v));
+
 function PackTypeBadge({ type }) {
   const styles = {
     strip: "bg-teal/10 text-teal-dark",
@@ -50,7 +54,20 @@ function EditRowModal({ row, onSave, onCancel, hasSession }) {
   const [packType, setPackType] = useState(row.packType);
   const [invoiceQty, setInvoiceQty] = useState(String(row.invoiceQty));
   const [qty, setQty] = useState(String(row.qty));
+  const [mfgDate, setMfgDate] = useState(row.mfgDate || "");
+  const [hsn, setHsn] = useState(row.hsn || "");
+  const [mrp, setMrp] = useState(row.mrp ?? "");
+  const [rate, setRate] = useState(row.rate ?? "");
+  const [disc, setDisc] = useState(row.disc ?? "");
+  const [taxable, setTaxable] = useState(row.taxable ?? "");
   const [saving, setSaving] = useState(false);
+
+  // Taxable value follows qty x rate less discount, until typed over.
+  function recalcTaxable(nextQty, nextRate, nextDisc) {
+    const q = Number(nextQty), r = Number(nextRate), d = Number(nextDisc || 0);
+    if (nextRate === "" || isNaN(q) || isNaN(r)) return;
+    setTaxable((q * r * (1 - d / 100)).toFixed(2));
+  }
 
   async function handleSubmit() {
     if (!batchNo.trim() || (isItem && !productName.trim())) return;
@@ -63,6 +80,12 @@ function EditRowModal({ row, onSave, onCancel, hasSession }) {
       packType,
       invoiceQty: Math.max(0, parseInt(invoiceQty, 10) || 0),
       qty: Math.max(0, parseInt(qty, 10) || 0),
+      mfgDate: mfgDate.trim(),
+      hsn: hsn.trim(),
+      mrp: numOrNull(mrp),
+      rate: numOrNull(rate),
+      disc: numOrNull(disc),
+      taxable: numOrNull(taxable),
     });
     setSaving(false);
   }
@@ -92,6 +115,19 @@ function EditRowModal({ row, onSave, onCancel, hasSession }) {
         </div>
 
         {isItem && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">MFG date</label>
+              <input className={input} value={mfgDate} onChange={(e) => setMfgDate(e.target.value)} placeholder="Jul 2025" />
+            </div>
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">HSN / SAC</label>
+              <input className={input} value={hsn} onChange={(e) => setHsn(e.target.value)} />
+            </div>
+          </div>
+        )}
+
+        {isItem && (
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="text-xs text-ink-soft block mb-1">Pack</label>
@@ -108,7 +144,31 @@ function EditRowModal({ row, onSave, onCancel, hasSession }) {
             </div>
             <div>
               <label className="text-xs text-ink-soft block mb-1">Invoice qty</label>
-              <input type="number" min="0" className={input} value={invoiceQty} onChange={(e) => setInvoiceQty(e.target.value)} />
+              <input type="number" min="0" className={input} value={invoiceQty}
+                onChange={(e) => { setInvoiceQty(e.target.value); recalcTaxable(e.target.value, rate, disc); }} />
+            </div>
+          </div>
+        )}
+
+        {isItem && (
+          <div className="grid grid-cols-4 gap-3">
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">MRP</label>
+              <input type="number" min="0" step="0.01" className={input} value={mrp} onChange={(e) => setMrp(e.target.value)} />
+            </div>
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">Rate</label>
+              <input type="number" min="0" step="0.01" className={input} value={rate}
+                onChange={(e) => { setRate(e.target.value); recalcTaxable(invoiceQty, e.target.value, disc); }} />
+            </div>
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">Disc %</label>
+              <input type="number" min="0" step="0.01" className={input} value={disc}
+                onChange={(e) => { setDisc(e.target.value); recalcTaxable(invoiceQty, rate, e.target.value); }} />
+            </div>
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">Taxable</label>
+              <input type="number" min="0" step="0.01" className={input} value={taxable} onChange={(e) => setTaxable(e.target.value)} />
             </div>
           </div>
         )}
@@ -142,33 +202,67 @@ function EditRowModal({ row, onSave, onCancel, hasSession }) {
 }
 
 function RenameInvoiceModal({ inv, onSave, onCancel }) {
-  const [name, setName] = useState(inv.wholesaler_name || "");
-  const [no, setNo] = useState(inv.invoice_no || "");
+  const t = (v) => (v === null || v === undefined ? "" : String(v));
+  const [f, setF] = useState({
+    wholesaler_name: t(inv.wholesaler_name), invoice_no: t(inv.invoice_no), invoice_date: t(inv.invoice_date),
+    buyer_name: t(inv.buyer_name), buyer_gstin: t(inv.buyer_gstin), buyer_address: t(inv.buyer_address),
+    buyer_phone: t(inv.buyer_phone), place_of_supply: t(inv.place_of_supply),
+    taxable_total: t(inv.taxable_total), gst_percent: t(inv.gst_percent), gst_amount: t(inv.gst_amount), total_amount: t(inv.total_amount),
+  });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
   async function submit() {
-    if (!name.trim()) return;
+    if (!f.wholesaler_name.trim()) return;
     setBusy(true); setErr("");
-    try { await onSave({ wholesaler_name: name.trim(), invoice_no: no.trim() }); }
+    const amounts = ["taxable_total", "gst_percent", "gst_amount", "total_amount"];
+    const body = {
+      wholesaler_name: f.wholesaler_name.trim(), invoice_no: f.invoice_no.trim(), invoice_date: f.invoice_date.trim(),
+      buyer_name: f.buyer_name.trim(), buyer_gstin: f.buyer_gstin.trim(), buyer_address: f.buyer_address.trim(),
+      buyer_phone: f.buyer_phone.trim(), place_of_supply: f.place_of_supply.trim(),
+      // A blanked amount is cleared first, then the filled ones re-applied.
+      clear_amounts: amounts.some((k) => numOrNull(f[k]) === null && inv[k] !== null && inv[k] !== undefined),
+    };
+    amounts.forEach((k) => { body[k] = numOrNull(f[k]); });
+    try { await onSave(body); }
     catch (e) { setErr(e.message || "Could not save"); setBusy(false); }
   }
   const input = "w-full border border-border rounded-lg px-3 py-2 text-sm";
+  const field = (k, label, props = {}) => (
+    <div>
+      <label className="text-xs text-ink-soft block mb-1">{label}</label>
+      <input className={input} value={f[k]} onChange={set(k)} {...props} />
+    </div>
+  );
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl p-6 w-full max-w-sm space-y-4">
-        <h3 className="text-base font-semibold text-ink">Edit invoice name</h3>
-        <div>
-          <label className="text-xs text-ink-soft block mb-1">Name (wholesaler)</label>
-          <input className={input} value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="bg-white rounded-xl p-6 w-full max-w-lg space-y-4 max-h-[90vh] overflow-y-auto">
+        <h3 className="text-base font-semibold text-ink">Edit invoice details</h3>
+        {field("wholesaler_name", "Name (wholesaler / seller)")}
+        <div className="grid grid-cols-2 gap-3">
+          {field("invoice_no", "Invoice no.")}
+          {field("invoice_date", "Invoice date")}
         </div>
-        <div>
-          <label className="text-xs text-ink-soft block mb-1">Invoice no.</label>
-          <input className={input} value={no} onChange={(e) => setNo(e.target.value)} />
+        <p className="text-xs font-medium text-ink-soft uppercase tracking-wide pt-1">Customer detail</p>
+        {field("buyer_name", "M/S (customer name)")}
+        <div className="grid grid-cols-2 gap-3">
+          {field("buyer_gstin", "GSTIN")}
+          {field("buyer_phone", "Phone")}
+        </div>
+        {field("buyer_address", "Address")}
+        {field("place_of_supply", "Place of supply")}
+        <p className="text-xs font-medium text-ink-soft uppercase tracking-wide pt-1">Amounts</p>
+        <div className="grid grid-cols-2 gap-3">
+          {field("taxable_total", "Taxable total", { type: "number", min: "0", step: "0.01" })}
+          {field("gst_percent", "GST %", { type: "number", min: "0", step: "0.01" })}
+          {field("gst_amount", "GST amount", { type: "number", min: "0", step: "0.01" })}
+          {field("total_amount", "Invoice total", { type: "number", min: "0", step: "0.01" })}
         </div>
         {err && <p className="text-sm text-red">{err}</p>}
         <div className="flex items-center justify-end gap-3">
           <button onClick={onCancel} disabled={busy} className="text-sm text-ink-soft px-3 py-2">Cancel</button>
-          <Button onClick={submit} disabled={busy || !name.trim()}>
+          <Button onClick={submit} disabled={busy || !f.wholesaler_name.trim()}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : "Save"}
           </Button>
         </div>
@@ -583,9 +677,21 @@ export default function StockVerification() {
     });
   }
 
+  // The list only has summaries, so fetch the full invoice before editing.
+  async function openInvoiceEditor(id) {
+    try {
+      setRenaming(await api.get(`/api/stock/invoices/${id}`));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function saveRename(form) {
     const updated = await api.patch(`/api/stock/invoices/${renaming.id}`, form);
     setRecentInvoices((list) => list.map((x) => (x.id === updated.id ? updated : x)));
+    if (invoice && invoice.id === renaming.id) {
+      setInvoice(await api.get(`/api/stock/invoices/${renaming.id}`));
+    }
     setRenaming(null);
   }
 
@@ -632,6 +738,8 @@ export default function StockVerification() {
       expDate: row.expDate || "",
       pack: row.pack || "",
       packType: row.packType || "strip",
+      mfgDate: row.mfgDate || "", hsn: row.hsn || "",
+      mrp: row.mrp ?? null, rate: row.rate ?? null, disc: row.disc ?? null, taxable: row.taxable ?? null,
       invoiceQty: row.invoiceQty ?? 0,
       qty: row.qty ?? 0,
       isUnassigned: row.isUnassigned,
@@ -649,6 +757,13 @@ export default function StockVerification() {
           pack: form.pack,
           pack_type: form.packType,
           qty: form.invoiceQty,
+          mfg_date: form.mfgDate,
+          hsn_code: form.hsn,
+          // A blanked price field is cleared first, then the filled ones re-applied.
+          clear_prices:
+            (form.mrp === null && editingRow.mrp !== null) || (form.rate === null && editingRow.rate !== null) ||
+            (form.disc === null && editingRow.disc !== null) || (form.taxable === null && editingRow.taxable !== null),
+          mrp: form.mrp, rate: form.rate, disc_percent: form.disc, taxable_value: form.taxable,
         });
         setInvoice(updated);
       }
@@ -770,7 +885,8 @@ export default function StockVerification() {
                       )}
                     </button>
                     <div className="flex items-center gap-3 pr-4">
-                      <button onClick={() => setRenaming(inv)} className="text-ink-soft hover:text-teal" title="Edit invoice name">
+                      {inv.total_amount != null && <span className="text-sm font-medium text-ink mr-1">₹{money(inv.total_amount)}</span>}
+                      <button onClick={() => openInvoiceEditor(inv.id)} className="text-ink-soft hover:text-teal" title="Edit invoice details">
                         <Pencil size={14} />
                       </button>
                       <button onClick={() => askDeleteInvoice(inv)} className="text-ink-soft hover:text-red" title="Delete this invoice">
@@ -787,12 +903,31 @@ export default function StockVerification() {
 
       {invoice && (
         <div className="space-y-4">
-          <div className="bg-white rounded-xl border border-border p-5 flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-ink">{invoice.wholesaler_name || "Unknown wholesaler"}</p>
+          <div className="bg-white rounded-xl border border-border p-5 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-ink flex items-center gap-2">
+                {invoice.wholesaler_name || "Unknown wholesaler"}
+                <button onClick={() => setRenaming(invoice)} className="text-ink-soft hover:text-teal" title="Edit invoice details">
+                  <Pencil size={13} />
+                </button>
+              </p>
               <p className="text-xs text-ink-soft mt-0.5">
                 Invoice {invoice.invoice_no || "—"} · {invoice.invoice_date || "—"}
               </p>
+              {(invoice.buyer_name || invoice.buyer_gstin || invoice.buyer_address || invoice.buyer_phone || invoice.place_of_supply) && (
+                <p className="text-xs text-ink-soft mt-1.5">
+                  <span className="font-medium text-ink">Bill to:</span>{" "}
+                  {[invoice.buyer_name, invoice.buyer_gstin && `GSTIN ${invoice.buyer_gstin}`, invoice.buyer_address, invoice.buyer_phone, invoice.place_of_supply && `Supply: ${invoice.place_of_supply}`]
+                    .filter(Boolean).join(" · ")}
+                </p>
+              )}
+              {(invoice.taxable_total != null || invoice.gst_amount != null || invoice.total_amount != null) && (
+                <p className="text-xs text-ink-soft mt-1.5">
+                  Taxable <b className="text-ink">₹{money(invoice.taxable_total)}</b>
+                  {" · "}GST{invoice.gst_percent != null ? ` (${Number(invoice.gst_percent)}%)` : ""} <b className="text-ink">₹{money(invoice.gst_amount)}</b>
+                  {" · "}Total <b className="text-ink">₹{money(invoice.total_amount)}</b>
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -858,15 +993,20 @@ export default function StockVerification() {
             )}
           </div>
 
-          <div className="bg-white rounded-xl border border-border overflow-hidden">
+          <div className="bg-white rounded-xl border border-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-ink-soft">
                   <th className="px-4 py-3 font-medium">Product</th>
                   <th className="px-4 py-3 font-medium">Batch</th>
+                  <th className="px-4 py-3 font-medium">MFG</th>
                   <th className="px-4 py-3 font-medium">Exp</th>
                   <th className="px-4 py-3 font-medium">Pack</th>
                   <th className="px-4 py-3 font-medium">Qty</th>
+                  <th className="px-4 py-3 font-medium">MRP</th>
+                  <th className="px-4 py-3 font-medium">Rate</th>
+                  <th className="px-4 py-3 font-medium">Disc %</th>
+                  <th className="px-4 py-3 font-medium">Taxable</th>
                   <th className="px-4 py-3 font-medium">Scan Qty</th>
                   <th className="px-4 py-3 font-medium">Scan status</th>
                   <th className="px-4 py-3 font-medium">Scan attempt</th>
@@ -919,6 +1059,7 @@ export default function StockVerification() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-ink-soft">{item.batch_no || "—"}</td>
+                      <td className="px-4 py-3 text-ink-soft">{item.mfg_date || "—"}</td>
                       <td className="px-4 py-3 text-ink-soft">
                         {item.exp_date || "—"}
                         {getExpiryState(item.exp_date) === "expired" && (
@@ -930,6 +1071,10 @@ export default function StockVerification() {
                         <span className="text-xs text-ink-soft ml-1.5">{item.pack}</span>
                       </td>
                       <td className="px-4 py-3 text-ink">{item.qty}</td>
+                      <td className="px-4 py-3 text-ink-soft">{money(item.mrp)}</td>
+                      <td className="px-4 py-3 text-ink-soft">{money(item.rate)}</td>
+                      <td className="px-4 py-3 text-ink-soft">{money(item.disc_percent)}</td>
+                      <td className="px-4 py-3 text-ink">{money(item.taxable_value)}</td>
                       <td className="px-4 py-3 text-ink font-medium">
                         {compareRow ? compareRow.scanned_qty : 0}
                       </td>
@@ -956,6 +1101,8 @@ export default function StockVerification() {
                                 expDate: item.exp_date || "",
                                 pack: item.pack || "",
                                 packType: item.pack_type,
+                                mfgDate: item.mfg_date, hsn: item.hsn_code,
+                                mrp: item.mrp, rate: item.rate, disc: item.disc_percent, taxable: item.taxable_value,
                                 invoiceQty: item.qty,
                                 qty: compareRow ? compareRow.scanned_qty : 0,
                                 isUnassigned: false,
@@ -987,9 +1134,9 @@ export default function StockVerification() {
                   <tr key={`unexpected-${idx}`} className="border-b border-border last:border-0 bg-purple-100 shadow-[inset_4px_0_0_0_#8B5CF6]">
                     <td className="px-4 py-3 text-ink-soft italic">{row.medicine_name || "— unassigned —"}</td>
                     <td className="px-4 py-3 text-ink">{row.batch_no || "—"}</td>
+                    <td className="px-4 py-3 text-ink-soft">—</td>
                     <td className="px-4 py-3 text-ink-soft">{row.exp_date || "—"}</td>
-                    <td className="px-4 py-3 text-ink-soft">—</td>
-                    <td className="px-4 py-3 text-ink-soft">—</td>
+                    {[0, 1, 2, 3, 4, 5].map((n) => <td key={n} className="px-4 py-3 text-ink-soft">—</td>)}
                     <td className="px-4 py-3 text-ink font-medium">{row.qty}</td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800">

@@ -27,13 +27,19 @@ For the "pack" field, read the Pack column exactly as printed (e.g. "10S", "100M
 
 If pack_type is "strip", also extract tablets_per_strip as the number immediately before the S (e.g. "10S" -> 10). Omit this field otherwise.
 
+Header fields: "wholesaler_name" is the SELLER who issued the invoice (the name in the letterhead at the top), NOT the customer ("M/S" / "Customer Detail" / "Bill to"), who goes in buyer_name. Also read the buyer's GSTIN, address, phone and the place of supply, plus the invoice totals: total taxable value, GST percent (e.g. 12), total GST amount (sum of IGST, or CGST+SGST), and the final grand total payable.
+
+Per line item also read: mfg_date (as printed, e.g. "Jul 2025"), hsn_code (HSN/SAC), mrp, rate, disc_percent (the discount %) and taxable_value (the row's taxable amount). Numbers must be plain numbers without currency symbols or commas (e.g. 1440.00).
+
 Respond with ONLY a single JSON object of this exact shape, no markdown fences, no commentary:
 {
   "wholesaler_name": ...,
   "invoice_no": ...,
   "invoice_date": ...,
+  "buyer_name": ..., "buyer_gstin": ..., "buyer_address": ..., "buyer_phone": ..., "place_of_supply": ...,
+  "taxable_total": ..., "gst_percent": ..., "gst_amount": ..., "total_amount": ...,
   "line_items": [
-    {"product_name": ..., "batch_no": ..., "exp_date": ..., "pack": ..., "pack_type": ..., "tablets_per_strip": ..., "qty": ...},
+    {"product_name": ..., "batch_no": ..., "exp_date": ..., "mfg_date": ..., "hsn_code": ..., "pack": ..., "pack_type": ..., "tablets_per_strip": ..., "qty": ..., "mrp": ..., "rate": ..., "disc_percent": ..., "taxable_value": ...},
     ...
   ]
 }
@@ -46,6 +52,27 @@ If the image doesn't look like an invoice at all, respond with:
 
 class StockVerificationInvoiceExtractionError(Exception):
     pass
+
+
+def _num(value):
+    """Reads a money/percent value the model returned, tolerating '1,440.00',
+    '₹ 245' or '12%'. Anything unreadable becomes None rather than a wrong number."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    cleaned = str(value).replace(",", "").replace("₹", "").replace("Rs.", "").replace("Rs", "").replace("%", "").strip()
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def _txt(value, limit):
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text[:limit] if text else None
 
 
 def _call_claude(file_bytes: bytes, content_type: str) -> dict:
@@ -69,7 +96,7 @@ def _call_claude(file_bytes: bytes, content_type: str) -> dict:
     try:
         response = client.messages.create(
             model=MODEL,
-            max_tokens=4096,
+            max_tokens=8192,
             messages=[{"role": "user", "content": [content_block, {"type": "text", "text": EXTRACTION_PROMPT}]}],
         )
     except Exception as e:
@@ -105,6 +132,15 @@ def extract_and_save_invoice_for_verification(db: Session, uploaded_by_id: int, 
         wholesaler_name=data.get("wholesaler_name"),
         invoice_no=data.get("invoice_no"),
         invoice_date=data.get("invoice_date"),
+        buyer_name=_txt(data.get("buyer_name"), 255),
+        buyer_gstin=_txt(data.get("buyer_gstin"), 30),
+        buyer_address=_txt(data.get("buyer_address"), 500),
+        buyer_phone=_txt(data.get("buyer_phone"), 30),
+        place_of_supply=_txt(data.get("place_of_supply"), 100),
+        taxable_total=_num(data.get("taxable_total")),
+        gst_percent=_num(data.get("gst_percent")),
+        gst_amount=_num(data.get("gst_amount")),
+        total_amount=_num(data.get("total_amount")),
         image_path=None,  # never persisted — photo deleted by caller after this call succeeds
     )
     db.add(invoice)
@@ -126,6 +162,12 @@ def extract_and_save_invoice_for_verification(db: Session, uploaded_by_id: int, 
             pack_type=pack_type,
             tablets_per_strip=item.get("tablets_per_strip"),
             qty=item.get("qty") or 0,
+            mfg_date=_txt(item.get("mfg_date"), 20),
+            hsn_code=_txt(item.get("hsn_code"), 20),
+            mrp=_num(item.get("mrp")),
+            rate=_num(item.get("rate")),
+            disc_percent=_num(item.get("disc_percent")),
+            taxable_value=_num(item.get("taxable_value")),
         ))
 
     db.commit()

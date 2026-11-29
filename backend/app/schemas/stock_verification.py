@@ -12,6 +12,12 @@ class InvoiceLineItemOut(BaseModel):
     tablets_per_strip: int | None = None
     qty: int
     is_verified: bool
+    mfg_date: str | None = None
+    hsn_code: str | None = None
+    mrp: float | None = None
+    rate: float | None = None
+    disc_percent: float | None = None
+    taxable_value: float | None = None
 
     class Config:
         from_attributes = True
@@ -22,6 +28,15 @@ class InvoiceOut(BaseModel):
     wholesaler_name: str | None = None
     invoice_no: str | None = None
     invoice_date: str | None = None
+    buyer_name: str | None = None
+    buyer_gstin: str | None = None
+    buyer_address: str | None = None
+    buyer_phone: str | None = None
+    place_of_supply: str | None = None
+    taxable_total: float | None = None
+    gst_percent: float | None = None
+    gst_amount: float | None = None
+    total_amount: float | None = None
     created_at: datetime
     line_items: list[InvoiceLineItemOut] = []
 
@@ -39,6 +54,7 @@ class InvoiceSummaryOut(BaseModel):
     invoice_date: str | None = None
     created_at: datetime
     line_item_count: int
+    total_amount: float | None = None
 
     class Config:
         from_attributes = True
@@ -160,8 +176,29 @@ class LineItemUpdateIn(BaseModel):
     pack: str | None = None
     pack_type: str | None = None  # strip | bottle | unit | other
     qty: int | None = None
+    mfg_date: str | None = None
+    hsn_code: str | None = None
+    mrp: float | None = None
+    rate: float | None = None
+    disc_percent: float | None = None
+    taxable_value: float | None = None
+    # Send true to blank a money field (None alone means "not sent").
+    clear_prices: bool = False
 
 
 class InvoiceRenameIn(BaseModel):
+    """Header edit. Text fields: '' clears. Money fields: only changed when
+    sent; send clear_amounts=true to blank all four."""
     wholesaler_name: str | None = None
     invoice_no: str | None = None
+    invoice_date: str | None = None
+    buyer_name: str | None = None
+    buyer_gstin: str | None = None
+    buyer_address: str | None = None
+    buyer_phone: str | None = None
+    place_of_supply: str | None = None
+    taxable_total: float | None = None
+    gst_percent: float | None = None
+    gst_amount: float | None = None
+    total_amount: float | None = None
+    clear_amounts: bool = False

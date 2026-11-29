@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import String, DateTime, ForeignKey, Integer, Boolean, Enum as SAEnum
+from sqlalchemy import String, DateTime, ForeignKey, Integer, Boolean, Numeric, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -20,6 +20,17 @@ class Invoice(Base):
     wholesaler_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     invoice_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
     invoice_date: Mapped[str | None] = mapped_column(String(20), nullable=True)  # as printed, not normalized — source formats vary
+    # Buyer + money totals as printed on the invoice (all optional — only
+    # filled when the extraction could read them, and editable afterwards).
+    buyer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    buyer_gstin: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    buyer_address: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    buyer_phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    place_of_supply: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    taxable_total: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    gst_percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    gst_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    total_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     image_path: Mapped[str | None] = mapped_column(String(500), nullable=True)  # local staging path, nulled after processing — same pattern as strip scans
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -41,6 +52,13 @@ class InvoiceLineItem(Base):
     product_name: Mapped[str] = mapped_column(String(255))
     batch_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
     exp_date: Mapped[str | None] = mapped_column(String(20), nullable=True)  # as printed, e.g. "4/29" or "04/2029"
+
+    mfg_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    hsn_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    mrp: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    rate: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    disc_percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    taxable_value: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
 
     pack: Mapped[str] = mapped_column(String(50))  # raw string as printed, e.g. "10S", "100ML", "120"
     pack_type: Mapped[PackType] = mapped_column(SAEnum(PackType))
