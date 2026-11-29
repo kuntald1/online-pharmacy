@@ -8,11 +8,11 @@ from app.core.database import get_db
 from app.models.user import User
 from app.models.stock_verification import ScanSession
 from app.models.invoice import Invoice, InvoiceLineItem
-from app.models.enums import ScanSessionStatus
+from app.models.enums import PackType, ScanSessionStatus
 from app.schemas.stock_verification import (
     InvoiceOut, InvoiceSummaryOut, ScanSessionOut, StripScanResultOut,
     GroupedScanRowOut, CompareResultOut, ManualStripScanIn,
-    DeleteScannedBatchIn, EditScannedBatchIn, SelectLineItemIn,
+    DeleteScannedBatchIn, EditScannedBatchIn, SelectLineItemIn, LineItemUpdateIn,
 )
 from app.services.stock_verification_extraction import extract_and_save_invoice_for_verification, StockVerificationInvoiceExtractionError
 from app.services.strip_scan import (
@@ -435,3 +435,84 @@ def email_discrepancy_report(
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Could not send email: {e}")
     return {"sent_to": to}
+
+
+def _get_line_item(db: Session, invoice_id: int, item_id: int) -> InvoiceLineItem:
+    item = (
+        db.query(InvoiceLineItem)
+        .filter(InvoiceLineItem.id == item_id, InvoiceLineItem.invoice_id == invoice_id)
+        .first()
+    )
+    if not item:
+        raise HTTPException(status_code=404, detail="Invoice row not found")
+    return item
+
+
+@router.patch("/invoices/{invoice_id}/line-items/{item_id}", response_model=InvoiceOut)
+def update_line_item(
+    invoice_id: int,
+    item_id: int,
+    body: LineItemUpdateIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Corrects one invoice row — typically an AI misread of Pack, Batch,
+    Exp or Qty. Only the fields sent are changed."""
+    item = _get_line_item(db, invoice_id, item_id)
+    if body.product_name is not None:
+        if not body.product_name.strip():
+            raise HTTPException(status_code=400, detail="Product name can't be empty")
+        item.product_name = body.product_name.strip()
+    if body.batch_no is not None:
+        item.batch_no = body.batch_no.strip() or None
+    if body.exp_date is not None:
+        item.exp_date = body.exp_date.strip() or None
+    if body.pack is not None:
+        item.pack = body.pack.strip()
+    if body.pack_type is not None:
+        try:
+            item.pack_type = PackType(body.pack_type)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Pack type must be strip, bottle, unit or other")
+    if body.qty is not None:
+        if body.qty < 0:
+            raise HTTPException(status_code=400, detail="Qty can't be negative")
+        item.qty = body.qty
+    db.commit()
+    invoice = (
+        db.query(Invoice).options(joinedload(Invoice.line_items))
+        .filter(Invoice.id == invoice_id).first()
+    )
+    return invoice
+
+
+@router.delete("/invoices/{invoice_id}/line-items/{item_id}")
+def delete_line_item(
+    invoice_id: int,
+    item_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Removes one invoice row together with everything scanned against
+    its batch, in every scan session of this invoice, so nothing is left
+    behind as a stray 'not on invoice' row."""
+    item = _get_line_item(db, invoice_id, item_id)
+    batch_key = (item.batch_no or "").strip().lower()
+
+    sessions = db.query(ScanSession).filter(ScanSession.invoice_id == invoice_id).all()
+    for sess in sessions:
+        if sess.selected_line_item_id == item.id:
+            sess.selected_line_item_id = None
+            sess.selected_by_user_id = None
+    db.flush()
+
+    removed_scans = 0
+    if batch_key:
+        for sess in sessions:
+            for row in get_grouped_scan_rows(db, sess.id):
+                if (row["batch_no"] or "").strip().lower() == batch_key:
+                    removed_scans += delete_scanned_batch(db, sess.id, row["batch_variants"])
+
+    db.delete(item)
+    db.commit()
+    return {"deleted": True, "scans_removed": removed_scans}

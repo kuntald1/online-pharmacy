@@ -38,70 +38,94 @@ function ScanStatusBadge({ status }) {
   );
 }
 
-// Full-row edit modal — used both to correct an existing scanned row and
-// to manually record a count for a line item nothing's been scanned for
-// yet. Uses local state seeded from the row being edited (see
-// openEditModal in the page component) rather than controlled directly
-// by parent state, since it's a self-contained form.
-function EditRowModal({ row, onSave, onCancel }) {
+// Edit modal — for an invoice row it edits the invoice fields (product,
+// Pack, Pack type, batch, exp, invoice qty) AND the scanned count; for a
+// scanned-but-not-on-invoice row it edits only the scan data.
+function EditRowModal({ row, onSave, onCancel, hasSession }) {
+  const isItem = !!row.itemId;
   const [productName, setProductName] = useState(row.productName);
   const [batchNo, setBatchNo] = useState(row.batchNo);
   const [expDate, setExpDate] = useState(row.expDate);
+  const [pack, setPack] = useState(row.pack);
+  const [packType, setPackType] = useState(row.packType);
+  const [invoiceQty, setInvoiceQty] = useState(String(row.invoiceQty));
   const [qty, setQty] = useState(String(row.qty));
   const [saving, setSaving] = useState(false);
 
   async function handleSubmit() {
-    if (!batchNo.trim()) return;
+    if (!batchNo.trim() || (isItem && !productName.trim())) return;
     setSaving(true);
-    await onSave({ productName: productName.trim(), batchNo: batchNo.trim(), expDate: expDate.trim(), qty: Math.max(0, parseInt(qty, 10) || 0) });
+    await onSave({
+      productName: productName.trim(),
+      batchNo: batchNo.trim(),
+      expDate: expDate.trim(),
+      pack: pack.trim(),
+      packType,
+      invoiceQty: Math.max(0, parseInt(invoiceQty, 10) || 0),
+      qty: Math.max(0, parseInt(qty, 10) || 0),
+    });
     setSaving(false);
   }
 
+  const input = "w-full border border-border rounded-lg px-3 py-2 text-sm";
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl p-6 w-full max-w-md space-y-4">
-        <h3 className="text-base font-semibold text-ink">Edit scanned row</h3>
+      <div className="bg-white rounded-xl p-6 w-full max-w-md space-y-4 max-h-[90vh] overflow-y-auto">
+        <h3 className="text-base font-semibold text-ink">{isItem ? "Edit row" : "Edit scanned row"}</h3>
 
-        {row.isUnassigned && (
+        {(isItem || row.isUnassigned) && (
           <div>
             <label className="text-xs text-ink-soft block mb-1">Product / medicine name</label>
-            <input
-              className="w-full border border-border rounded-lg px-3 py-2 text-sm"
-              value={productName}
-              onChange={(e) => setProductName(e.target.value)}
-              placeholder="e.g. Metronidazole 400mg"
-            />
+            <input className={input} value={productName} onChange={(e) => setProductName(e.target.value)} />
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs text-ink-soft block mb-1">Batch no.</label>
+            <input className={input} value={batchNo} onChange={(e) => setBatchNo(e.target.value)} />
+          </div>
+          <div>
+            <label className="text-xs text-ink-soft block mb-1">Exp date</label>
+            <input className={input} value={expDate} onChange={(e) => setExpDate(e.target.value)} placeholder="MM/YY" />
+          </div>
+        </div>
+
+        {isItem && (
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">Pack</label>
+              <input className={input} value={pack} onChange={(e) => setPack(e.target.value)} placeholder="10S" />
+            </div>
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">Pack type</label>
+              <select className={input} value={packType} onChange={(e) => setPackType(e.target.value)}>
+                <option value="strip">strip</option>
+                <option value="bottle">bottle</option>
+                <option value="unit">unit</option>
+                <option value="other">other</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-ink-soft block mb-1">Invoice qty</label>
+              <input type="number" min="0" className={input} value={invoiceQty} onChange={(e) => setInvoiceQty(e.target.value)} />
+            </div>
           </div>
         )}
 
         <div>
-          <label className="text-xs text-ink-soft block mb-1">Batch no.</label>
-          <input
-            className="w-full border border-border rounded-lg px-3 py-2 text-sm"
-            value={batchNo}
-            onChange={(e) => setBatchNo(e.target.value)}
-          />
-        </div>
-
-        <div>
-          <label className="text-xs text-ink-soft block mb-1">Exp date</label>
-          <input
-            className="w-full border border-border rounded-lg px-3 py-2 text-sm"
-            value={expDate}
-            onChange={(e) => setExpDate(e.target.value)}
-            placeholder="MM/YYYY"
-          />
-        </div>
-
-        <div>
-          <label className="text-xs text-ink-soft block mb-1">Scan qty</label>
+          <label className="text-xs text-ink-soft block mb-1">Scan qty (actual stock counted)</label>
           <input
             type="number"
             min="0"
-            className="w-full border border-border rounded-lg px-3 py-2 text-sm"
+            className={input}
             value={qty}
             onChange={(e) => setQty(e.target.value)}
+            disabled={!hasSession}
           />
+          {!hasSession && (
+            <p className="text-xs text-ink-soft mt-1">Scan qty can be set once scanning has started on the phone.</p>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-3 pt-2">
@@ -111,6 +135,45 @@ function EditRowModal({ row, onSave, onCancel }) {
           <Button onClick={handleSubmit} disabled={saving || !batchNo.trim()}>
             {saving ? <Loader2 size={14} className="animate-spin" /> : "Save"}
           </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Our own confirmation box, used instead of the browser's confirm().
+function ConfirmModal({ dialog, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function run() {
+    setBusy(true); setErr("");
+    try {
+      await dialog.onConfirm();
+      onClose();
+    } catch (e) {
+      setErr(e.message || "Something went wrong");
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60] p-4" onClick={busy ? undefined : onClose}>
+      <div className="bg-white rounded-xl p-6 w-full max-w-sm space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+            <Trash2 size={16} />
+          </div>
+          <div>
+            <h3 className="text-base font-semibold text-ink">{dialog.title}</h3>
+            <p className="text-sm text-ink-soft mt-1">{dialog.message}</p>
+          </div>
+        </div>
+        {err && <p className="text-sm text-red">{err}</p>}
+        <div className="flex items-center justify-end gap-3">
+          <button onClick={onClose} disabled={busy} className="text-sm text-ink-soft px-3 py-2">Cancel</button>
+          <button onClick={run} disabled={busy}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium disabled:opacity-60">
+            {busy && <Loader2 size={14} className="animate-spin" />} {dialog.confirmLabel}
+          </button>
         </div>
       </div>
     </div>
@@ -152,7 +215,6 @@ function buildDiscrepancies(invoice, compareResult) {
   const byBatch = new Map(rows.map((r) => [(r.batch_no || "").trim().toLowerCase(), r]));
   const missing = [], short = [], excess = [], expired = [], expiring = [];
   for (const item of invoice.line_items) {
-    if (item.pack_type !== "strip") continue;
     const r = byBatch.get((item.batch_no || "").trim().toLowerCase());
     const base = { product: item.product_name, batch: item.batch_no, exp: item.exp_date, expected: item.qty, scanned: r ? r.scanned_qty : 0 };
     if (!r || r.status === "not_scanned") missing.push(base);
@@ -304,6 +366,7 @@ export default function StockVerification() {
   const [error, setError] = useState("");
   const [editingRow, setEditingRow] = useState(null);
   const [showDiscrepancies, setShowDiscrepancies] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   // Mobile-app scanning progress for the currently open invoice — lets an
   // admin see what's been scanned on a phone without opening the mobile
@@ -397,7 +460,7 @@ export default function StockVerification() {
    *  The response is the authoritative session, so the row lights up at
    *  once instead of waiting for the next four-second poll. */
   async function toggleRowSelection(item) {
-    if (!scanSession || item.pack_type !== "strip") return;
+    if (!scanSession) return;
     const nextId = scanSession.selected_line_item_id === item.id ? null : item.id;
     try {
       const updated = await api.patch(
@@ -445,54 +508,89 @@ export default function StockVerification() {
     }, 5000);
   }
 
-  // Deletes every underlying scan that got merged into this displayed
-  // row — e.g. a garbled OCR read that shouldn't count at all.
-  async function handleDeleteScannedRow(batchVariants, label) {
-    if (!scanSession) {
-      alert("Start a scan session on mobile first — nothing to delete yet.");
-      return;
-    }
-    if (!batchVariants || batchVariants.length === 0) {
-      alert("Nothing scanned for this item yet — nothing to delete.");
-      return;
-    }
-    if (!window.confirm(`Delete all scans for "${label}"? This can't be undone.`)) return;
-    try {
-      await api.delete(`/api/stock/scan-sessions/${scanSession.id}/scanned-batch`, { batch_variants: batchVariants });
-      await loadScanProgress(invoice.id);
-    } catch (err) {
-      setError(err.message);
-    }
+  // Custom confirmation box (replaces the browser's confirm()).
+  function askConfirm({ title, message, confirmLabel, onConfirm }) {
+    setConfirmDialog({ title, message, confirmLabel: confirmLabel || "Delete", onConfirm });
+  }
+
+  // Deletes only the scans of a row that is NOT on the invoice (the purple rows).
+  function askDeleteScans(batchVariants, label) {
+    if (!scanSession || !batchVariants || batchVariants.length === 0) return;
+    askConfirm({
+      title: "Delete scanned batch?",
+      message: `All scans counted for "${label}" will be removed. This can't be undone.`,
+      onConfirm: async () => {
+        await api.delete(`/api/stock/scan-sessions/${scanSession.id}/scanned-batch`, { batch_variants: batchVariants });
+        await loadScanProgress(invoice.id);
+      },
+    });
+  }
+
+  // Deletes an invoice row together with everything scanned for its batch.
+  function askDeleteInvoiceRow(item, compareRow) {
+    const scanned = compareRow ? compareRow.scanned_qty : 0;
+    askConfirm({
+      title: "Delete this row?",
+      message: `"${item.product_name}" (batch ${item.batch_no || "—"}) will be removed from this invoice${
+        scanned > 0 ? `, along with its ${scanned} scanned count${scanned === 1 ? "" : "s"}` : ""
+      }. This can't be undone.`,
+      onConfirm: async () => {
+        await api.delete(`/api/stock/invoices/${invoice.id}/line-items/${item.id}`);
+        const fresh = await api.get(`/api/stock/invoices/${invoice.id}`);
+        setInvoice(fresh);
+        await loadScanProgress(invoice.id);
+      },
+    });
   }
 
   // Opens the full-row edit modal, prefilled with whatever's already
   // known — either the existing scan data, or (if nothing's been
   // scanned yet) the invoice's own expected batch/exp as a starting
   // point for a manual entry.
-  function openEditModal({ productName, batchVariants, batchNo, expDate, qty, isUnassigned }) {
+  function openEditModal(row) {
     setEditingRow({
-      productName: productName || "",
-      batchVariants: batchVariants || [],
-      batchNo: batchNo || "",
-      expDate: expDate || "",
-      qty: qty ?? 0,
-      isUnassigned,
+      itemId: row.itemId || null,
+      productName: row.productName || "",
+      batchVariants: row.batchVariants || [],
+      batchNo: row.batchNo || "",
+      expDate: row.expDate || "",
+      pack: row.pack || "",
+      packType: row.packType || "strip",
+      invoiceQty: row.invoiceQty ?? 0,
+      qty: row.qty ?? 0,
+      isUnassigned: row.isUnassigned,
     });
   }
 
   async function handleSaveEdit(form) {
-    if (!scanSession) {
-      alert("Start a scan session on mobile first.");
-      return;
-    }
     try {
-      await api.patch(`/api/stock/scan-sessions/${scanSession.id}/scanned-batch`, {
-        batch_variants: editingRow.batchVariants,
-        new_medicine_name: editingRow.isUnassigned ? form.productName : null,
-        new_batch_no: form.batchNo,
-        new_exp_date: form.expDate,
-        new_qty: form.qty,
-      });
+      // 1. Invoice row itself (Pack, Pack type, Batch, Exp, Qty...).
+      if (editingRow.itemId) {
+        const updated = await api.patch(`/api/stock/invoices/${invoice.id}/line-items/${editingRow.itemId}`, {
+          product_name: form.productName,
+          batch_no: form.batchNo,
+          exp_date: form.expDate,
+          pack: form.pack,
+          pack_type: form.packType,
+          qty: form.invoiceQty,
+        });
+        setInvoice(updated);
+      }
+      // 2. Scanned count / batch, if a scan session exists. The batch is
+      // sent too, so scans already counted follow a corrected batch number.
+      const scanChanged =
+        form.qty !== editingRow.qty ||
+        (editingRow.batchVariants.length > 0 &&
+          (form.batchNo !== editingRow.batchNo || form.expDate !== editingRow.expDate));
+      if (scanSession && (!editingRow.itemId || scanChanged)) {
+        await api.patch(`/api/stock/scan-sessions/${scanSession.id}/scanned-batch`, {
+          batch_variants: editingRow.batchVariants,
+          new_medicine_name: editingRow.isUnassigned ? form.productName : null,
+          new_batch_no: form.batchNo,
+          new_exp_date: form.expDate,
+          new_qty: form.qty,
+        });
+      }
       setEditingRow(null);
       await loadScanProgress(invoice.id);
     } catch (err) {
@@ -628,7 +726,7 @@ export default function StockVerification() {
                   {compareResult && (
                     <span className="text-ink-soft">
                       {" · "}
-                      {compareResult.rows.filter((r) => r.status === "matched").length} of {compareResult.rows.length} strip items matched
+                      {compareResult.rows.filter((r) => r.status === "matched").length} of {compareResult.rows.length} items matched
                     </span>
                   )}
                 </p>
@@ -690,7 +788,7 @@ export default function StockVerification() {
                   );
                   const justScanned = flashedBatches.has(batchKey);
                   const isAimed = scanSession?.selected_line_item_id === item.id;
-                  const selectable = item.pack_type === "strip" && !!scanSession;
+                  const selectable = !!scanSession;
                   return (
                     <tr
                       key={item.id}
@@ -705,11 +803,11 @@ export default function StockVerification() {
                               ? "hover:bg-bg"
                               : ""
                       } ${
-                        !justScanned && !isAimed && item.pack_type === "strip"
+                        !justScanned && !isAimed
                           ? compareRow?.status === "short"
-                            ? "bg-red-50"
+                            ? "bg-red-100 shadow-[inset_4px_0_0_0_#EF4444]"
                             : compareRow?.status === "excess"
-                              ? "bg-amber-50"
+                              ? "bg-amber-100 shadow-[inset_4px_0_0_0_#F59E0B]"
                               : ""
                           : ""
                       } ${selectable ? "cursor-pointer" : ""}`}
@@ -739,12 +837,10 @@ export default function StockVerification() {
                       </td>
                       <td className="px-4 py-3 text-ink">{item.qty}</td>
                       <td className="px-4 py-3 text-ink font-medium">
-                        {item.pack_type !== "strip" ? "—" : compareRow ? compareRow.scanned_qty : 0}
+                        {compareRow ? compareRow.scanned_qty : 0}
                       </td>
                       <td className="px-4 py-3">
-                        {item.pack_type !== "strip" ? (
-                          <span className="text-xs text-ink-soft">No scan needed</span>
-                        ) : compareRow ? (
+                        {compareRow ? (
                           <ScanStatusBadge status={compareRow.status} />
                         ) : (
                           <span className="text-xs text-ink-soft">Not scanned yet</span>
@@ -753,35 +849,37 @@ export default function StockVerification() {
                       <td className="px-4 py-3 text-ink-soft">{compareRow?.attempts_taken || "—"}</td>
                       <td className="px-4 py-3 text-ink-soft">{compareRow?.scanned_by_label || "—"}</td>
                       <td className="px-4 py-3">
-                        {item.pack_type === "strip" && (
-                          // Stops edit/delete from also toggling the row's
-                          // aim — the whole row is a click target now.
-                          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              onClick={() =>
-                                openEditModal({
-                                  productName: item.product_name,
-                                  batchVariants: compareRow?.batch_variants || [],
-                                  batchNo: compareRow ? compareRow.batch_no : item.batch_no,
-                                  expDate: item.exp_date,
-                                  qty: compareRow ? compareRow.scanned_qty : 0,
-                                  isUnassigned: false,
-                                })
-                              }
-                              className="text-ink-soft hover:text-teal"
-                              title="Edit this row's scan data"
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteScannedRow(compareRow?.batch_variants, item.product_name)}
-                              className="text-ink-soft hover:text-red"
-                              title="Delete this scanned batch"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        )}
+                        {/* Stops edit/delete from also toggling the row's
+                            aim — the whole row is a click target now. */}
+                        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={() =>
+                              openEditModal({
+                                itemId: item.id,
+                                productName: item.product_name,
+                                batchVariants: compareRow?.batch_variants || [],
+                                batchNo: item.batch_no || "",
+                                expDate: item.exp_date || "",
+                                pack: item.pack || "",
+                                packType: item.pack_type,
+                                invoiceQty: item.qty,
+                                qty: compareRow ? compareRow.scanned_qty : 0,
+                                isUnassigned: false,
+                              })
+                            }
+                            className="text-ink-soft hover:text-teal"
+                            title="Edit this row"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            onClick={() => askDeleteInvoiceRow(item, compareRow)}
+                            className="text-ink-soft hover:text-red"
+                            title="Delete this row"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -792,7 +890,7 @@ export default function StockVerification() {
                     blank; the Edit button now lets an admin assign a real product
                     name and correct the batch directly, if needed. */}
                 {compareResult?.unexpected_scans.map((row, idx) => (
-                  <tr key={`unexpected-${idx}`} className="border-b border-border last:border-0 bg-purple-50">
+                  <tr key={`unexpected-${idx}`} className="border-b border-border last:border-0 bg-purple-100 shadow-[inset_4px_0_0_0_#8B5CF6]">
                     <td className="px-4 py-3 text-ink-soft italic">{row.medicine_name || "— unassigned —"}</td>
                     <td className="px-4 py-3 text-ink">{row.batch_no || "—"}</td>
                     <td className="px-4 py-3 text-ink-soft">{row.exp_date || "—"}</td>
@@ -825,7 +923,7 @@ export default function StockVerification() {
                           <Pencil size={14} />
                         </button>
                         <button
-                          onClick={() => handleDeleteScannedRow(row.batch_variants, row.batch_no)}
+                          onClick={() => askDeleteScans(row.batch_variants, row.batch_no)}
                           className="text-ink-soft hover:text-red"
                           title="Delete this scanned batch"
                         >
@@ -840,9 +938,9 @@ export default function StockVerification() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-ink-soft">
             <div className="flex flex-wrap items-center gap-4">
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-red-100 border border-red-200" />Under-scanned</span>
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-100 border border-amber-200" />Over-scanned</span>
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-purple-100 border border-purple-200" />New, not on invoice</span>
+              <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-red-500" />Under-scanned</span>
+              <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-amber-400" />Over-scanned</span>
+              <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-purple-500" />New, not on invoice</span>
             </div>
             <button
               onClick={() => setShowDiscrepancies(true)}
@@ -860,8 +958,10 @@ export default function StockVerification() {
       )}
 
       {editingRow && (
-        <EditRowModal row={editingRow} onCancel={() => setEditingRow(null)} onSave={handleSaveEdit} />
+        <EditRowModal row={editingRow} hasSession={!!scanSession} onCancel={() => setEditingRow(null)} onSave={handleSaveEdit} />
       )}
+
+      {confirmDialog && <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />}
     </Layout>
   );
 }

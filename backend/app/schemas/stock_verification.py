@@ -149,3 +149,14 @@ class EditScannedBatchIn(BaseModel):
     new_batch_no: str
     new_exp_date: str | None = None
     new_qty: int | None = None  # if given and different from current count, rows are added/removed to match
+
+
+class LineItemUpdateIn(BaseModel):
+    """Admin correction of one invoice row — e.g. the AI misread Pack or
+    Batch. Only the fields sent are changed."""
+    product_name: str | None = None
+    batch_no: str | None = None
+    exp_date: str | None = None
+    pack: str | None = None
+    pack_type: str | None = None  # strip | bottle | unit | other
+    qty: int | None = None

@@ -431,7 +431,7 @@ def compare_session(db: Session, session_id: int) -> dict:
 
     line_items = (
         db.query(InvoiceLineItem)
-        .filter(InvoiceLineItem.invoice_id == session_row.invoice_id, InvoiceLineItem.pack_type == PackType.strip)
+        .filter(InvoiceLineItem.invoice_id == session_row.invoice_id)
         .all()
     )
 
