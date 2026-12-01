@@ -49,13 +49,18 @@ export default function StockLogin() {
     >
       {/* hero photo, faded into the page on its left edge */}
       <div
-        className="hidden lg:block absolute inset-y-0 right-0 w-[62%] bg-cover bg-center"
+        className="hidden lg:block absolute inset-y-0 right-0 w-[56%] bg-cover bg-[position:70%_center]"
         style={{
           backgroundImage: `url(${HERO})`,
-          WebkitMaskImage: "linear-gradient(to right, transparent 0%, #000 38%)",
-          maskImage: "linear-gradient(to right, transparent 0%, #000 38%)",
+          WebkitMaskImage: "linear-gradient(to right, transparent 0%, #000 30%)",
+          maskImage: "linear-gradient(to right, transparent 0%, #000 30%)",
         }}
       />
+
+      <div className="hidden lg:block absolute z-10 top-10 left-[27%]">
+        <Logo size="lg" />
+        <div className="mt-1 h-px w-full" style={{ background: "#F0A53A", opacity: 0.6 }} />
+      </div>
 
       <div className="relative z-10 min-h-screen flex flex-col">
         <div className="flex-1 flex flex-col lg:flex-row items-center gap-10 px-6 sm:px-10 lg:px-14 py-10">
