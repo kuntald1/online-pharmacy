@@ -5,6 +5,8 @@ RUN npm ci
 COPY . .
 ARG VITE_API_URL=http://localhost:8020
 ENV VITE_API_URL=$VITE_API_URL
+ARG VITE_STOCK_ONLY=
+ENV VITE_STOCK_ONLY=$VITE_STOCK_ONLY
 RUN npm run build
 
 FROM nginx:1.27-alpine

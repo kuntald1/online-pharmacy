@@ -63,6 +63,16 @@ const NAV_SECTIONS = [
   },
 ];
 
+// Set VITE_STOCK_ONLY=true at build time (stock.healthycianlab.com) to show
+// only these links. The default build (flag unset) keeps the full menu.
+const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
+const STOCK_ONLY_LINKS = ["/", "/stock-verification", "/settings"];
+const VISIBLE_SECTIONS = STOCK_ONLY
+  ? NAV_SECTIONS
+      .map((section) => ({ ...section, items: section.items.filter((item) => STOCK_ONLY_LINKS.includes(item.to)) }))
+      .filter((section) => section.items.length > 0)
+  : NAV_SECTIONS;
+
 function OrdersGroup({ item }) {
   const location = useLocation();
   const isActiveGroup = item.children.some((c) => location.pathname === c.to);
@@ -116,7 +126,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto py-4">
-        {NAV_SECTIONS.map((section) => (
+        {VISIBLE_SECTIONS.map((section) => (
           <div key={section.label} className="mb-5">
             <p className="px-6 text-[11px] uppercase tracking-wider text-ink-soft/70 font-medium mb-2">
               {section.label}
