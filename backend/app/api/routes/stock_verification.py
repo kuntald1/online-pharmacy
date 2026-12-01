@@ -54,6 +54,86 @@ def session_out(session: ScanSession, user: User) -> ScanSessionOut:
 MAX_FILE_SIZE = 15 * 1024 * 1024  # 15MB
 
 
+@router.get("/dashboard")
+def stock_dashboard(
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Numbers for the stock-only admin dashboard. Read-only; nothing
+    here is used by the full (storefront) dashboard."""
+    from sqlalchemy import func
+    from app.services.discrepancy_report import _expiry_state
+
+    invoices = db.query(Invoice).options(joinedload(Invoice.line_items)).order_by(Invoice.created_at.desc()).all()
+    sessions = db.query(ScanSession).order_by(ScanSession.created_at.desc()).all()
+
+    latest_by_invoice: dict[int, ScanSession] = {}
+    for s in sessions:  # newest first, so first one seen wins
+        latest_by_invoice.setdefault(s.invoice_id, s)
+
+    expired = expiring = 0
+    for inv in invoices:
+        for li in inv.line_items:
+            st = _expiry_state(li.exp_date)
+            if st == "expired":
+                expired += 1
+            elif st == "expiring":
+                expiring += 1
+
+    recent = []
+    in_progress = completed = with_issues = 0
+    for inv in invoices:
+        sess = latest_by_invoice.get(inv.id)
+        status = "not_started"
+        short = excess = missing = unexpected = 0
+        if sess:
+            status = sess.status.value if hasattr(sess.status, "value") else sess.status
+            try:
+                cmp = compare_session(db, sess.id)
+                for r in cmp["rows"]:
+                    if r["status"] == "short":
+                        short += 1
+                    elif r["status"] == "excess":
+                        excess += 1
+                    elif r["status"] == "not_scanned":
+                        missing += 1
+                unexpected = len(cmp["unexpected_scans"])
+            except StripScanError:
+                pass
+        if status == "in_progress":
+            in_progress += 1
+        elif status == "completed":
+            completed += 1
+        if short or excess or missing or unexpected:
+            with_issues += 1
+        if len(recent) < 8:
+            recent.append({
+                "id": inv.id,
+                "wholesaler_name": inv.wholesaler_name,
+                "invoice_no": inv.invoice_no,
+                "created_at": inv.created_at,
+                "line_item_count": len(inv.line_items),
+                "total_amount": float(inv.total_amount) if inv.total_amount is not None else None,
+                "status": status,
+                "short": short, "excess": excess, "missing": missing, "unexpected": unexpected,
+            })
+
+    strips = db.query(func.count(StripScanRecord.id)).scalar() or 0
+    total_value = sum(float(i.total_amount) for i in invoices if i.total_amount is not None)
+    return {
+        "invoice_count": len(invoices),
+        "invoice_value": total_value,
+        "not_started": len(invoices) - in_progress - completed,
+        "in_progress": in_progress,
+        "completed": completed,
+        "with_issues": with_issues,
+        "strips_scanned": strips,
+        "expired_items": expired,
+        "expiring_items": expiring,
+        "recent": recent,
+    }
+
+
 @router.post("/invoices/extract", response_model=InvoiceOut)
 async def upload_invoice(
     file: UploadFile = File(...),
