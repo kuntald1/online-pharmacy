@@ -4,6 +4,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
+import Users from "./pages/Users";
 import StockDashboard from "./pages/StockDashboard";
 
 const HomePage = import.meta.env.VITE_STOCK_ONLY === "true" ? StockDashboard : Dashboard;
@@ -58,6 +59,7 @@ export default function App() {
           <Route path="/marketing" element={<ProtectedRoute><Marketing /></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
           <Route path="/cms" element={<ProtectedRoute><CMS /></ProtectedRoute>} />
+          <Route path="/users" element={<ProtectedRoute><Users /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
           <Route path="/stock-verification" element={<ProtectedRoute><StockVerification /></ProtectedRoute>} />
           <Route path="/stock-verification/scan/:sessionId" element={<ProtectedRoute><StripScan /></ProtectedRoute>} />

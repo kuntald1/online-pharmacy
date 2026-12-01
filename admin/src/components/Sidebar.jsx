@@ -58,6 +58,7 @@ const NAV_SECTIONS = [
     label: "Site",
     items: [
       { to: "/cms", label: "CMS", icon: FileText },
+      { to: "/users", label: "Users", icon: Users },
       { to: "/settings", label: "Settings", icon: SettingsIcon },
     ],
   },
@@ -66,7 +67,7 @@ const NAV_SECTIONS = [
 // Set VITE_STOCK_ONLY=true at build time (stock.healthycianlab.com) to show
 // only these links. The default build (flag unset) keeps the full menu.
 const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
-const STOCK_ONLY_LINKS = ["/", "/stock-verification", "/settings"];
+const STOCK_ONLY_LINKS = ["/", "/stock-verification", "/users", "/settings"];
 const VISIBLE_SECTIONS = STOCK_ONLY
   ? NAV_SECTIONS
       .map((section) => ({ ...section, items: section.items.filter((item) => STOCK_ONLY_LINKS.includes(item.to)) }))
