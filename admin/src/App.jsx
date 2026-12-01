@@ -5,9 +5,12 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Users from "./pages/Users";
+import StockLogin from "./pages/StockLogin";
 import StockDashboard from "./pages/StockDashboard";
 
-const HomePage = import.meta.env.VITE_STOCK_ONLY === "true" ? StockDashboard : Dashboard;
+const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
+const HomePage = STOCK_ONLY ? StockDashboard : Dashboard;
+const LoginPage = STOCK_ONLY ? StockLogin : Login;
 import Products from "./pages/Products";
 import Categories from "./pages/Categories";
 import Brands from "./pages/Brands";
@@ -37,7 +40,7 @@ export default function App() {
     <BrowserRouter basename={import.meta.env.PROD ? '/admin' : '/'}>
       <AuthProvider>
         <Routes>
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
           <Route path="/products" element={<ProtectedRoute><Products /></ProtectedRoute>} />
           <Route path="/categories" element={<ProtectedRoute><Categories /></ProtectedRoute>} />
