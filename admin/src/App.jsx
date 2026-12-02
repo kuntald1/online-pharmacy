@@ -6,6 +6,9 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Users from "./pages/Users";
 import StockLogin from "./pages/StockLogin";
+import Medicines from "./pages/Medicines";
+import CurrentStock from "./pages/CurrentStock";
+import Batches from "./pages/Batches";
 import StockDashboard from "./pages/StockDashboard";
 
 const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
@@ -62,6 +65,9 @@ export default function App() {
           <Route path="/marketing" element={<ProtectedRoute><Marketing /></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
           <Route path="/cms" element={<ProtectedRoute><CMS /></ProtectedRoute>} />
+          <Route path="/medicines" element={<ProtectedRoute><Medicines /></ProtectedRoute>} />
+          <Route path="/current-stock" element={<ProtectedRoute><CurrentStock /></ProtectedRoute>} />
+          <Route path="/batches" element={<ProtectedRoute><Batches /></ProtectedRoute>} />
           <Route path="/users" element={<ProtectedRoute><Users /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
           <Route path="/stock-verification" element={<ProtectedRoute><StockVerification /></ProtectedRoute>} />

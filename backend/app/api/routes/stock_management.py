@@ -1,0 +1,363 @@
+from datetime import date, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.database import get_db
+from app.models.user import User
+from app.models.stock_management import Medicine, StockBatch
+from app.api.deps import require_admin
+
+router = APIRouter(prefix="/api/stock-mgmt", tags=["stock-management"])
+
+EXPIRING_DAYS = 90
+
+
+def _clean(v: str | None) -> str | None:
+    v = (v or "").strip()
+    return v or None
+
+
+def _batch_status(exp: date | None) -> str:
+    if exp is None:
+        return "no_expiry"
+    today = date.today()
+    if exp < today:
+        return "expired"
+    if exp <= today + timedelta(days=EXPIRING_DAYS):
+        return "expiring"
+    return "ok"
+
+
+# ---------------------------------------------------------------- schemas
+
+class MedicineIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    generic_name: str | None = None
+    brand_name: str | None = None
+    category: str | None = None
+    dosage_form: str | None = None
+    strength: str | None = None
+    manufacturer: str | None = None
+    unit: str | None = None
+    hsn_code: str | None = None
+    is_active: bool = True
+
+
+class MedicineUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    generic_name: str | None = None
+    brand_name: str | None = None
+    category: str | None = None
+    dosage_form: str | None = None
+    strength: str | None = None
+    manufacturer: str | None = None
+    unit: str | None = None
+    hsn_code: str | None = None
+    is_active: bool | None = None
+
+
+class MedicineOut(BaseModel):
+    id: int
+    name: str
+    generic_name: str | None = None
+    brand_name: str | None = None
+    category: str | None = None
+    dosage_form: str | None = None
+    strength: str | None = None
+    manufacturer: str | None = None
+    unit: str | None = None
+    hsn_code: str | None = None
+    is_active: bool
+    batch_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class BatchIn(BaseModel):
+    medicine_id: int
+    batch_no: str = Field(min_length=1, max_length=100)
+    mfg_date: date | None = None
+    exp_date: date | None = None
+    received_qty: int = Field(default=0, ge=0)
+    current_qty: int | None = Field(default=None, ge=0)  # blank = same as received
+    damaged_qty: int = Field(default=0, ge=0)
+    supplier: str | None = None
+    purchase_rate: float | None = Field(default=None, ge=0)
+    mrp: float | None = Field(default=None, ge=0)
+    location: str | None = None
+
+
+class BatchUpdate(BaseModel):
+    batch_no: str | None = Field(default=None, min_length=1, max_length=100)
+    mfg_date: date | None = None
+    exp_date: date | None = None
+    received_qty: int | None = Field(default=None, ge=0)
+    current_qty: int | None = Field(default=None, ge=0)
+    damaged_qty: int | None = Field(default=None, ge=0)
+    supplier: str | None = None
+    purchase_rate: float | None = Field(default=None, ge=0)
+    mrp: float | None = Field(default=None, ge=0)
+    location: str | None = None
+
+
+def _batch_out(b: StockBatch) -> dict:
+    return {
+        "id": b.id,
+        "medicine_id": b.medicine_id,
+        "medicine_name": b.medicine.name if b.medicine else None,
+        "batch_no": b.batch_no,
+        "mfg_date": b.mfg_date,
+        "exp_date": b.exp_date,
+        "received_qty": b.received_qty,
+        "current_qty": b.current_qty,
+        "damaged_qty": b.damaged_qty,
+        "supplier": b.supplier,
+        "purchase_rate": float(b.purchase_rate) if b.purchase_rate is not None else None,
+        "mrp": float(b.mrp) if b.mrp is not None else None,
+        "location": b.location,
+        "status": _batch_status(b.exp_date),
+    }
+
+
+# --------------------------------------------------------------- medicines
+
+@router.get("/medicines", response_model=list[MedicineOut])
+def list_medicines(
+    q: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    query = db.query(Medicine)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.filter(
+            Medicine.name.ilike(like) | Medicine.generic_name.ilike(like) | Medicine.brand_name.ilike(like)
+        )
+    meds = query.order_by(Medicine.name).all()
+    counts = dict(
+        db.query(StockBatch.medicine_id, func.count(StockBatch.id)).group_by(StockBatch.medicine_id).all()
+    )
+    out = []
+    for m in meds:
+        item = MedicineOut.model_validate(m)
+        item.batch_count = counts.get(m.id, 0)
+        out.append(item)
+    return out
+
+
+def _duplicate(db: Session, name: str, strength: str | None, form: str | None, exclude_id: int | None = None) -> bool:
+    q = db.query(Medicine).filter(
+        func.lower(Medicine.name) == name.lower(),
+        func.coalesce(func.lower(Medicine.strength), "") == (strength or "").lower(),
+        func.coalesce(func.lower(Medicine.dosage_form), "") == (form or "").lower(),
+    )
+    if exclude_id:
+        q = q.filter(Medicine.id != exclude_id)
+    return db.query(q.exists()).scalar()
+
+
+@router.post("/medicines", response_model=MedicineOut)
+def create_medicine(payload: MedicineIn, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    data = payload.model_dump()
+    data["name"] = payload.name.strip()
+    for k in ("generic_name", "brand_name", "category", "dosage_form", "strength", "manufacturer", "unit", "hsn_code"):
+        data[k] = _clean(data[k])
+    if _duplicate(db, data["name"], data["strength"], data["dosage_form"]):
+        raise HTTPException(status_code=400, detail="This medicine (same name, strength and form) already exists")
+    med = Medicine(**data)
+    db.add(med)
+    db.commit()
+    db.refresh(med)
+    return MedicineOut.model_validate(med)
+
+
+@router.patch("/medicines/{medicine_id}", response_model=MedicineOut)
+def update_medicine(medicine_id: int, payload: MedicineUpdate, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    med = db.get(Medicine, medicine_id)
+    if not med:
+        raise HTTPException(status_code=404, detail="Medicine not found")
+    changes = payload.model_dump(exclude_unset=True)
+    for k, v in changes.items():
+        if k == "is_active":
+            if v is not None:
+                med.is_active = v
+        elif k == "name":
+            if v:
+                med.name = v.strip()
+        else:
+            setattr(med, k, _clean(v))
+    if _duplicate(db, med.name, med.strength, med.dosage_form, exclude_id=med.id):
+        db.rollback()
+        raise HTTPException(status_code=400, detail="This medicine (same name, strength and form) already exists")
+    db.commit()
+    db.refresh(med)
+    item = MedicineOut.model_validate(med)
+    item.batch_count = db.query(func.count(StockBatch.id)).filter(StockBatch.medicine_id == med.id).scalar() or 0
+    return item
+
+
+@router.delete("/medicines/{medicine_id}")
+def delete_medicine(medicine_id: int, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    med = db.get(Medicine, medicine_id)
+    if not med:
+        raise HTTPException(status_code=404, detail="Medicine not found")
+    if db.query(StockBatch).filter(StockBatch.medicine_id == medicine_id).count():
+        raise HTTPException(status_code=400, detail="This medicine has batches. Mark it inactive instead of deleting.")
+    db.delete(med)
+    db.commit()
+    return {"status": "deleted"}
+
+
+# ----------------------------------------------------------------- batches
+
+@router.get("/batches")
+def list_batches(
+    medicine_id: int | None = None,
+    q: str | None = None,
+    status: str | None = Query(default=None, description="ok | expiring | expired"),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    query = db.query(StockBatch).options(joinedload(StockBatch.medicine))
+    if medicine_id:
+        query = query.filter(StockBatch.medicine_id == medicine_id)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.join(Medicine).filter(Medicine.name.ilike(like) | StockBatch.batch_no.ilike(like))
+    rows = [_batch_out(b) for b in query.order_by(StockBatch.exp_date.asc().nullslast(), StockBatch.id.desc()).all()]
+    if status:
+        rows = [r for r in rows if r["status"] == status]
+    return rows
+
+
+@router.post("/batches")
+def create_batch(payload: BatchIn, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    if not db.get(Medicine, payload.medicine_id):
+        raise HTTPException(status_code=404, detail="Medicine not found")
+    batch_no = payload.batch_no.strip()
+    if db.query(StockBatch).filter(
+        StockBatch.medicine_id == payload.medicine_id, func.lower(StockBatch.batch_no) == batch_no.lower()
+    ).first():
+        raise HTTPException(status_code=400, detail="This batch number already exists for this medicine")
+    if payload.mfg_date and payload.exp_date and payload.exp_date < payload.mfg_date:
+        raise HTTPException(status_code=400, detail="Expiry date is before manufacturing date")
+    b = StockBatch(
+        medicine_id=payload.medicine_id,
+        batch_no=batch_no,
+        mfg_date=payload.mfg_date,
+        exp_date=payload.exp_date,
+        received_qty=payload.received_qty,
+        current_qty=payload.received_qty if payload.current_qty is None else payload.current_qty,
+        damaged_qty=payload.damaged_qty,
+        supplier=_clean(payload.supplier),
+        purchase_rate=payload.purchase_rate,
+        mrp=payload.mrp,
+        location=_clean(payload.location),
+    )
+    db.add(b)
+    db.commit()
+    db.refresh(b)
+    return _batch_out(b)
+
+
+@router.patch("/batches/{batch_id}")
+def update_batch(batch_id: int, payload: BatchUpdate, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    b = db.get(StockBatch, batch_id)
+    if not b:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if "batch_no" in changes and changes["batch_no"]:
+        new_no = changes["batch_no"].strip()
+        clash = db.query(StockBatch).filter(
+            StockBatch.medicine_id == b.medicine_id, func.lower(StockBatch.batch_no) == new_no.lower(), StockBatch.id != b.id
+        ).first()
+        if clash:
+            raise HTTPException(status_code=400, detail="This batch number already exists for this medicine")
+        b.batch_no = new_no
+    for k in ("mfg_date", "exp_date", "purchase_rate", "mrp"):
+        if k in changes:
+            setattr(b, k, changes[k])
+    for k in ("received_qty", "current_qty", "damaged_qty"):
+        if k in changes and changes[k] is not None:
+            setattr(b, k, changes[k])
+    for k in ("supplier", "location"):
+        if k in changes:
+            setattr(b, k, _clean(changes[k]))
+    if b.mfg_date and b.exp_date and b.exp_date < b.mfg_date:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Expiry date is before manufacturing date")
+    b.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(b)
+    return _batch_out(b)
+
+
+@router.delete("/batches/{batch_id}")
+def delete_batch(batch_id: int, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    b = db.get(StockBatch, batch_id)
+    if not b:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    db.delete(b)
+    db.commit()
+    return {"status": "deleted"}
+
+
+# ----------------------------------------------------------- current stock
+
+@router.get("/current-stock")
+def current_stock(
+    q: str | None = None,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    """One row per active medicine, rolled up from its batches.
+    available = on-hand qty of batches that have not expired.
+    expired   = on-hand qty of batches past their expiry date."""
+    meds = db.query(Medicine).filter(Medicine.is_active.is_(True))
+    if q:
+        meds = meds.filter(Medicine.name.ilike(f"%{q.strip()}%"))
+    meds = meds.order_by(Medicine.name).all()
+    batches = db.query(StockBatch).all()
+    by_med: dict[int, list[StockBatch]] = {}
+    for b in batches:
+        by_med.setdefault(b.medicine_id, []).append(b)
+
+    rows = []
+    for m in meds:
+        bl = by_med.get(m.id, [])
+        available = expired = 0
+        nearest = None
+        locations: list[str] = []
+        for b in bl:
+            st = _batch_status(b.exp_date)
+            if st == "expired":
+                expired += b.current_qty
+            else:
+                available += b.current_qty
+                if b.exp_date and b.current_qty > 0 and (nearest is None or b.exp_date < nearest):
+                    nearest = b.exp_date
+            if b.location and b.location not in locations:
+                locations.append(b.location)
+        rows.append({
+            "medicine_id": m.id,
+            "name": m.name,
+            "strength": m.strength,
+            "dosage_form": m.dosage_form,
+            "unit": m.unit,
+            "total_received": sum(b.received_qty for b in bl),
+            "available": available,
+            "expired": expired,
+            "damaged": sum(b.damaged_qty for b in bl),
+            "batch_count": len(bl),
+            "nearest_expiry": nearest,
+            "locations": locations,
+            "batches": [
+                {"batch_no": b.batch_no, "exp_date": b.exp_date, "current_qty": b.current_qty, "status": _batch_status(b.exp_date)}
+                for b in sorted(bl, key=lambda x: (x.exp_date is None, x.exp_date))
+            ],
+        })
+    return rows
