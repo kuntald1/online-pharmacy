@@ -33,9 +33,18 @@ class Invoice(Base):
     total_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     image_path: Mapped[str | None] = mapped_column(String(500), nullable=True)  # local staging path, nulled after processing — same pattern as strip scans
 
+    # Vendor Master link. wholesaler_name stays as the name printed on the
+    # invoice; vendor_id is the matched/chosen vendor in the master.
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id"), nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     uploaded_by: Mapped["User"] = relationship()
+    vendor: Mapped["Vendor | None"] = relationship()
+
+    @property
+    def vendor_name(self) -> str | None:
+        return self.vendor.name if self.vendor else None
     line_items: Mapped[list["InvoiceLineItem"]] = relationship(back_populates="invoice", order_by="InvoiceLineItem.id")
 
 
@@ -67,4 +76,16 @@ class InvoiceLineItem(Base):
     qty: Mapped[int] = mapped_column(Integer)  # quantity ordered, in units of `pack`
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # true once its ScanSession completes with no mismatch
 
+    # Rows added by hand because the vendor left them off the printed
+    # invoice. Always flagged, with who/when/why, so they stay visible.
+    added_manually: Mapped[bool] = mapped_column(Boolean, default=False)
+    added_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    added_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    added_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
     invoice: Mapped["Invoice"] = relationship(back_populates="line_items")
+    added_by: Mapped["User | None"] = relationship(foreign_keys=[added_by_id])
+
+    @property
+    def added_by_name(self) -> str | None:
+        return self.added_by.name if self.added_by else None

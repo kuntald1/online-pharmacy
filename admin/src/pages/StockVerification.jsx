@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail, FileSpreadsheet } from "lucide-react";
+import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail, FileSpreadsheet, Plus, Flag } from "lucide-react";
 import Layout from "../components/Layout";
 import Button from "../components/Button";
 import { api } from "../api/client";
+import QuickVendorModal from "../components/QuickVendorModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+// Vendor Master + "add row to invoice" are part of the stock-management build only.
+const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
 
 const money = (v) => (v === null || v === undefined || v === "" ? "—" : Number(v).toFixed(2));
 // "" -> null, otherwise a number (used when sending edited money fields).
@@ -201,7 +204,84 @@ function EditRowModal({ row, onSave, onCancel, hasSession }) {
   );
 }
 
-function RenameInvoiceModal({ inv, onSave, onCancel }) {
+function AddRowModal({ prefill, onSave, onCancel }) {
+  const [f, setF] = useState({
+    product_name: prefill.productName || "", batch_no: prefill.batchNo || "", exp_date: prefill.expDate || "",
+    mfg_date: "", hsn_code: "", pack: "", pack_type: "strip", qty: String(prefill.qty || ""),
+    mrp: "", rate: "", disc_percent: "", taxable_value: "", reason: "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const input = "w-full border border-border rounded-lg px-3 py-2 text-sm";
+  const ready = f.product_name.trim() && f.batch_no.trim() && Number(f.qty) >= 1 && f.reason.trim();
+
+  async function submit() {
+    if (!ready) return;
+    setBusy(true); setErr("");
+    try {
+      await onSave({
+        product_name: f.product_name.trim(), batch_no: f.batch_no.trim(), exp_date: f.exp_date.trim(),
+        mfg_date: f.mfg_date.trim(), hsn_code: f.hsn_code.trim(), pack: f.pack.trim(), pack_type: f.pack_type,
+        qty: Math.max(1, parseInt(f.qty, 10) || 1),
+        mrp: numOrNull(f.mrp), rate: numOrNull(f.rate), disc_percent: numOrNull(f.disc_percent), taxable_value: numOrNull(f.taxable_value),
+        reason: f.reason.trim(),
+      });
+    } catch (e) {
+      setErr(e.message || "Could not add the row");
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl p-6 w-full max-w-lg space-y-4 max-h-[90vh] overflow-y-auto">
+        <div>
+          <h3 className="text-base font-semibold text-ink">Add row to this invoice</h3>
+          <p className="text-xs text-ink-soft mt-1">For an item the vendor left off the printed invoice. The row is flagged “Manual” for everyone.</p>
+        </div>
+        <div>
+          <label className="text-xs text-ink-soft block mb-1">Product / medicine name *</label>
+          <input className={input} value={f.product_name} onChange={set("product_name")} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><label className="text-xs text-ink-soft block mb-1">Batch no. *</label><input className={input} value={f.batch_no} onChange={set("batch_no")} /></div>
+          <div><label className="text-xs text-ink-soft block mb-1">Exp date</label><input className={input} value={f.exp_date} onChange={set("exp_date")} placeholder="MM/YY" /></div>
+          <div><label className="text-xs text-ink-soft block mb-1">MFG date</label><input className={input} value={f.mfg_date} onChange={set("mfg_date")} placeholder="Jul 2025" /></div>
+          <div><label className="text-xs text-ink-soft block mb-1">HSN / SAC</label><input className={input} value={f.hsn_code} onChange={set("hsn_code")} /></div>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <div><label className="text-xs text-ink-soft block mb-1">Pack</label><input className={input} value={f.pack} onChange={set("pack")} placeholder="10S" /></div>
+          <div>
+            <label className="text-xs text-ink-soft block mb-1">Pack type</label>
+            <select className={input} value={f.pack_type} onChange={set("pack_type")}>
+              <option value="strip">strip</option><option value="bottle">bottle</option><option value="unit">unit</option><option value="other">other</option>
+            </select>
+          </div>
+          <div><label className="text-xs text-ink-soft block mb-1">Qty received *</label><input type="number" min="1" className={input} value={f.qty} onChange={set("qty")} /></div>
+        </div>
+        <div className="grid grid-cols-4 gap-3">
+          <div><label className="text-xs text-ink-soft block mb-1">MRP</label><input type="number" min="0" step="0.01" className={input} value={f.mrp} onChange={set("mrp")} /></div>
+          <div><label className="text-xs text-ink-soft block mb-1">Rate</label><input type="number" min="0" step="0.01" className={input} value={f.rate} onChange={set("rate")} /></div>
+          <div><label className="text-xs text-ink-soft block mb-1">Disc %</label><input type="number" min="0" step="0.01" className={input} value={f.disc_percent} onChange={set("disc_percent")} /></div>
+          <div><label className="text-xs text-ink-soft block mb-1">Taxable</label><input type="number" min="0" step="0.01" className={input} value={f.taxable_value} onChange={set("taxable_value")} /></div>
+        </div>
+        <div>
+          <label className="text-xs text-ink-soft block mb-1">Reason *</label>
+          <textarea className={input} rows={2} maxLength={500} value={f.reason} onChange={set("reason")} placeholder="e.g. Vendor forgot to include this item in the invoice" />
+        </div>
+        {err && <p className="text-sm text-red">{err}</p>}
+        <div className="flex items-center justify-end gap-3">
+          <button onClick={onCancel} disabled={busy} className="text-sm text-ink-soft px-3 py-2">Cancel</button>
+          <Button onClick={submit} disabled={busy || !ready}>{busy ? <Loader2 size={14} className="animate-spin" /> : "Add to invoice"}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RenameInvoiceModal({ inv, vendors, onVendorAdded, onSave, onCancel }) {
+  const [vendorId, setVendorId] = useState(inv.vendor_id ? String(inv.vendor_id) : "");
+  const [addingVendor, setAddingVendor] = useState(false);
   const t = (v) => (v === null || v === undefined ? "" : String(v));
   const [f, setF] = useState({
     wholesaler_name: t(inv.wholesaler_name), invoice_no: t(inv.invoice_no), invoice_date: t(inv.invoice_date),
@@ -225,6 +305,10 @@ function RenameInvoiceModal({ inv, onSave, onCancel }) {
       clear_amounts: amounts.some((k) => numOrNull(f[k]) === null && inv[k] !== null && inv[k] !== undefined),
     };
     amounts.forEach((k) => { body[k] = numOrNull(f[k]); });
+    if (STOCK_ONLY) {
+      if (vendorId) body.vendor_id = Number(vendorId);
+      else if (inv.vendor_id) body.clear_vendor = true;
+    }
     try { await onSave(body); }
     catch (e) { setErr(e.message || "Could not save"); setBusy(false); }
   }
@@ -240,6 +324,20 @@ function RenameInvoiceModal({ inv, onSave, onCancel }) {
       <div className="bg-white rounded-xl p-6 w-full max-w-lg space-y-4 max-h-[90vh] overflow-y-auto">
         <h3 className="text-base font-semibold text-ink">Edit invoice details</h3>
         {field("wholesaler_name", "Name (wholesaler / seller)")}
+        {STOCK_ONLY && (
+          <div>
+            <label className="text-xs text-ink-soft block mb-1">Vendor (from Vendor Master)</label>
+            <select
+              className={input}
+              value={vendorId}
+              onChange={(e) => (e.target.value === "__new" ? setAddingVendor(true) : setVendorId(e.target.value))}
+            >
+              <option value="">— not linked —</option>
+              {vendors.filter((v) => v.is_active || String(v.id) === vendorId).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              <option value="__new">+ Add new vendor…</option>
+            </select>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           {field("invoice_no", "Invoice no.")}
           {field("invoice_date", "Invoice date")}
@@ -267,6 +365,13 @@ function RenameInvoiceModal({ inv, onSave, onCancel }) {
           </Button>
         </div>
       </div>
+      {addingVendor && (
+        <QuickVendorModal
+          initialName={f.wholesaler_name}
+          onClose={() => setAddingVendor(false)}
+          onCreated={(v) => { onVendorAdded(v); setVendorId(String(v.id)); setAddingVendor(false); }}
+        />
+      )}
     </div>
   );
 }
@@ -500,6 +605,8 @@ export default function StockVerification() {
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [renaming, setRenaming] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [vendors, setVendors] = useState([]);
+  const [addingRow, setAddingRow] = useState(null); // prefill object, {} for a blank form
 
   // Mobile-app scanning progress for the currently open invoice — lets an
   // admin see what's been scanned on a phone without opening the mobile
@@ -529,6 +636,19 @@ export default function StockVerification() {
       .catch((err) => setError(err.message))
       .finally(() => setLoadingRecent(false));
   }, [invoice]);
+
+  // Vendor Master list — only needed in the stock-management build.
+  useEffect(() => {
+    if (!STOCK_ONLY) return;
+    api.get("/api/stock-mgmt/vendors").then(setVendors).catch(() => {});
+  }, []);
+
+  async function saveNewRow(form) {
+    const updated = await api.post(`/api/stock/invoices/${invoice.id}/line-items`, form);
+    setInvoice(updated);
+    setAddingRow(null);
+    await loadScanProgress(invoice.id);
+  }
 
   async function openInvoice(id) {
     setOpeningInvoiceId(id);
@@ -875,7 +995,16 @@ export default function StockVerification() {
                           <p className="text-sm text-ink">{inv.wholesaler_name || "Unknown wholesaler"}</p>
                           <p className="text-xs text-ink-soft mt-0.5">
                             Invoice {inv.invoice_no || "—"} · {inv.line_item_count} items
+                            {STOCK_ONLY && inv.vendor_name && <> · Vendor: {inv.vendor_name}</>}
                           </p>
+                          {inv.manual_item_count > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800"
+                              title="Rows added by hand because the vendor left them off the invoice"
+                            >
+                              <Flag size={10} /> {inv.manual_item_count} item{inv.manual_item_count === 1 ? "" : "s"} added manually
+                            </span>
+                          )}
                         </div>
                       </div>
                       {openingInvoiceId === inv.id ? (
@@ -914,6 +1043,17 @@ export default function StockVerification() {
               <p className="text-xs text-ink-soft mt-0.5">
                 Invoice {invoice.invoice_no || "—"} · {invoice.invoice_date || "—"}
               </p>
+              {STOCK_ONLY && (
+                <p className="text-xs mt-1.5">
+                  {invoice.vendor_name ? (
+                    <span className="text-ink-soft"><span className="font-medium text-ink">Vendor:</span> {invoice.vendor_name}</span>
+                  ) : (
+                    <button onClick={() => setRenaming(invoice)} className="text-amber-700 hover:underline">
+                      Vendor not linked — choose from Vendor Master
+                    </button>
+                  )}
+                </p>
+              )}
               {(invoice.buyer_name || invoice.buyer_gstin || invoice.buyer_address || invoice.buyer_phone || invoice.place_of_supply) && (
                 <p className="text-xs text-ink-soft mt-1.5">
                   <span className="font-medium text-ink">Bill to:</span>{" "}
@@ -930,6 +1070,15 @@ export default function StockVerification() {
               )}
             </div>
             <div className="flex items-center gap-2">
+              {STOCK_ONLY && (
+                <button
+                  onClick={() => setAddingRow({})}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-sm text-ink hover:bg-bg"
+                  title="Add an item the vendor left off the invoice"
+                >
+                  <Plus size={14} /> Add row
+                </button>
+              )}
               <button
                 onClick={exportExcel}
                 disabled={exporting}
@@ -1057,6 +1206,14 @@ export default function StockVerification() {
                         ) : (
                           item.product_name
                         )}
+                        {item.added_manually && (
+                          <span
+                            className="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 align-middle"
+                            title={`Added manually${item.added_by_name ? ` by ${item.added_by_name}` : ""}${item.added_reason ? ` — ${item.added_reason}` : ""}`}
+                          >
+                            <Flag size={9} /> Manual
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-ink-soft">{item.batch_no || "—"}</td>
                       <td className="px-4 py-3 text-ink-soft">{item.mfg_date || "—"}</td>
@@ -1147,6 +1304,15 @@ export default function StockVerification() {
                     <td className="px-4 py-3 text-ink-soft">{row.scanned_by_label || "—"}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
+                        {STOCK_ONLY && (
+                          <button
+                            onClick={() => setAddingRow({ productName: row.medicine_name, batchNo: row.batch_no, expDate: row.exp_date, qty: row.qty })}
+                            className="text-[11px] font-medium px-2 py-1 rounded bg-purple-600 text-white hover:bg-purple-700 whitespace-nowrap"
+                            title="Add this item to the invoice (vendor left it off)"
+                          >
+                            Add to invoice
+                          </button>
+                        )}
                         <button
                           onClick={() =>
                             openEditModal({
@@ -1202,7 +1368,16 @@ export default function StockVerification() {
         <EditRowModal row={editingRow} hasSession={!!scanSession} onCancel={() => setEditingRow(null)} onSave={handleSaveEdit} />
       )}
 
-      {renaming && <RenameInvoiceModal inv={renaming} onSave={saveRename} onCancel={() => setRenaming(null)} />}
+      {renaming && (
+        <RenameInvoiceModal
+          inv={renaming}
+          vendors={vendors}
+          onVendorAdded={(v) => setVendors((cur) => [...cur, v])}
+          onSave={saveRename}
+          onCancel={() => setRenaming(null)}
+        />
+      )}
+      {addingRow && <AddRowModal prefill={addingRow} onSave={saveNewRow} onCancel={() => setAddingRow(null)} />}
 
       {confirmDialog && <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />}
     </Layout>

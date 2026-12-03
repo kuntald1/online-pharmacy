@@ -18,6 +18,10 @@ class InvoiceLineItemOut(BaseModel):
     rate: float | None = None
     disc_percent: float | None = None
     taxable_value: float | None = None
+    added_manually: bool = False
+    added_reason: str | None = None
+    added_by_name: str | None = None
+    added_at: datetime | None = None
 
     class Config:
         from_attributes = True
@@ -37,6 +41,8 @@ class InvoiceOut(BaseModel):
     gst_percent: float | None = None
     gst_amount: float | None = None
     total_amount: float | None = None
+    vendor_id: int | None = None
+    vendor_name: str | None = None
     created_at: datetime
     line_items: list[InvoiceLineItemOut] = []
 
@@ -55,6 +61,9 @@ class InvoiceSummaryOut(BaseModel):
     created_at: datetime
     line_item_count: int
     total_amount: float | None = None
+    vendor_id: int | None = None
+    vendor_name: str | None = None
+    manual_item_count: int = 0
 
     class Config:
         from_attributes = True
@@ -202,3 +211,24 @@ class InvoiceRenameIn(BaseModel):
     gst_amount: float | None = None
     total_amount: float | None = None
     clear_amounts: bool = False
+    # Vendor Master link: send vendor_id to set it, clear_vendor to unlink.
+    vendor_id: int | None = None
+    clear_vendor: bool = False
+
+
+class LineItemCreateIn(BaseModel):
+    """A row added by hand because the vendor left it off the invoice.
+    `reason` is mandatory — it is shown next to the row's Manual flag."""
+    product_name: str
+    batch_no: str
+    exp_date: str | None = None
+    pack: str | None = None
+    pack_type: str = "strip"
+    qty: int
+    mfg_date: str | None = None
+    hsn_code: str | None = None
+    mrp: float | None = None
+    rate: float | None = None
+    disc_percent: float | None = None
+    taxable_value: float | None = None
+    reason: str

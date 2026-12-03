@@ -2,17 +2,19 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.models.user import User
 from app.models.stock_verification import ScanSession, StripScanRecord
 from app.models.invoice import Invoice, InvoiceLineItem
+from app.models.stock_management import Vendor
 from app.models.enums import PackType, ScanSessionStatus
 from app.schemas.stock_verification import (
     InvoiceOut, InvoiceSummaryOut, ScanSessionOut, StripScanResultOut,
     GroupedScanRowOut, CompareResultOut, ManualStripScanIn,
-    DeleteScannedBatchIn, EditScannedBatchIn, SelectLineItemIn, LineItemUpdateIn, InvoiceRenameIn,
+    DeleteScannedBatchIn, EditScannedBatchIn, SelectLineItemIn, LineItemUpdateIn, InvoiceRenameIn, LineItemCreateIn,
 )
 from app.services.stock_verification_extraction import extract_and_save_invoice_for_verification, StockVerificationInvoiceExtractionError
 from app.services.strip_scan import (
@@ -54,6 +56,47 @@ def session_out(session: ScanSession, user: User) -> ScanSessionOut:
 MAX_FILE_SIZE = 15 * 1024 * 1024  # 15MB
 
 
+def _norm_name(text: str | None) -> str:
+    """'M/s Swastik Scientific' and 'SWASTIK SCIENTIFIC.' compare equal."""
+    import re
+    t = (text or "").lower()
+    t = re.sub(r"\bm\s*/\s*s\b", " ", t)
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def _match_vendor(db: Session, wholesaler_name: str | None) -> Vendor | None:
+    """Finds the Vendor Master entry for the name printed on an invoice:
+    an exact match on the normalised name, else a single unambiguous
+    'one contains the other' match. Anything unclear returns None so the
+    user picks the vendor themselves."""
+    target = _norm_name(wholesaler_name)
+    if not target:
+        return None
+    vendors = db.query(Vendor).filter(Vendor.is_active.is_(True)).all()
+    exact = [v for v in vendors if _norm_name(v.name) == target]
+    if len(exact) == 1:
+        return exact[0]
+    if exact:
+        return None
+    loose = [v for v in vendors if _norm_name(v.name) and (_norm_name(v.name) in target or target in _norm_name(v.name))]
+    return loose[0] if len(loose) == 1 else None
+
+
+def _summary(inv: Invoice) -> InvoiceSummaryOut:
+    return InvoiceSummaryOut(
+        id=inv.id,
+        wholesaler_name=inv.wholesaler_name,
+        invoice_no=inv.invoice_no,
+        invoice_date=inv.invoice_date,
+        created_at=inv.created_at,
+        line_item_count=len(inv.line_items),
+        total_amount=float(inv.total_amount) if inv.total_amount is not None else None,
+        vendor_id=inv.vendor_id,
+        vendor_name=inv.vendor_name,
+        manual_item_count=sum(1 for li in inv.line_items if li.added_manually),
+    )
+
+
 @router.get("/dashboard")
 def stock_dashboard(
     db: Session = Depends(get_db),
@@ -61,7 +104,6 @@ def stock_dashboard(
 ):
     """Numbers for the stock-only admin dashboard. Read-only; nothing
     here is used by the full (storefront) dashboard."""
-    from sqlalchemy import func
     from app.services.discrepancy_report import _expiry_state
 
     invoices = db.query(Invoice).options(joinedload(Invoice.line_items)).order_by(Invoice.created_at.desc()).all()
@@ -155,6 +197,11 @@ async def upload_invoice(
     except StockVerificationInvoiceExtractionError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
+    vendor = _match_vendor(db, invoice.wholesaler_name)
+    if vendor:
+        invoice.vendor_id = vendor.id
+        db.commit()
+        db.refresh(invoice)
     return invoice
 
 
@@ -167,23 +214,12 @@ def list_invoices(
     app on their own device and find the right invoice to scan against."""
     invoices = (
         db.query(Invoice)
-        .options(joinedload(Invoice.line_items))
+        .options(joinedload(Invoice.line_items), joinedload(Invoice.vendor))
         .order_by(Invoice.created_at.desc())
         .limit(50)
         .all()
     )
-    return [
-        InvoiceSummaryOut(
-            id=inv.id,
-            wholesaler_name=inv.wholesaler_name,
-            invoice_no=inv.invoice_no,
-            invoice_date=inv.invoice_date,
-            created_at=inv.created_at,
-            line_item_count=len(inv.line_items),
-            total_amount=float(inv.total_amount) if inv.total_amount is not None else None,
-        )
-        for inv in invoices
-    ]
+    return [_summary(inv) for inv in invoices]
 
 
 @router.get("/invoices/{invoice_id}", response_model=InvoiceOut)
@@ -530,6 +566,68 @@ def _get_line_item(db: Session, invoice_id: int, item_id: int) -> InvoiceLineIte
     return item
 
 
+@router.post("/invoices/{invoice_id}/line-items", response_model=InvoiceOut)
+def add_line_item(
+    invoice_id: int,
+    body: LineItemCreateIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Adds a row the vendor left off the printed invoice. The row is
+    flagged as manually added, with who, when and why. Because scans are
+    matched to rows by batch number, any scans already counted for this
+    batch stop being 'not on invoice' straight away."""
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    name, batch, reason = body.product_name.strip(), body.batch_no.strip(), body.reason.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Product name can't be empty")
+    if not batch:
+        raise HTTPException(status_code=400, detail="Batch number can't be empty")
+    if not reason:
+        raise HTTPException(status_code=400, detail="Please give a reason for adding this row")
+    if body.qty < 1:
+        raise HTTPException(status_code=400, detail="Qty must be at least 1")
+    try:
+        pack_type = PackType(body.pack_type)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Pack type must be strip, bottle, unit or other")
+    for field in ("mrp", "rate", "disc_percent", "taxable_value"):
+        value = getattr(body, field)
+        if value is not None and value < 0:
+            raise HTTPException(status_code=400, detail=f"{field} can't be negative")
+    clash = (
+        db.query(InvoiceLineItem)
+        .filter(InvoiceLineItem.invoice_id == invoice_id, func.lower(InvoiceLineItem.batch_no) == batch.lower())
+        .first()
+    )
+    if clash:
+        raise HTTPException(status_code=400, detail=f'Batch {batch} is already on this invoice ("{clash.product_name}")')
+
+    db.add(InvoiceLineItem(
+        invoice_id=invoice_id,
+        product_name=name,
+        batch_no=batch,
+        exp_date=(body.exp_date or "").strip() or None,
+        mfg_date=(body.mfg_date or "").strip() or None,
+        hsn_code=(body.hsn_code or "").strip() or None,
+        pack=(body.pack or "").strip(),
+        pack_type=pack_type,
+        qty=body.qty,
+        mrp=body.mrp, rate=body.rate, disc_percent=body.disc_percent, taxable_value=body.taxable_value,
+        added_manually=True,
+        added_by_id=admin.id,
+        added_at=datetime.utcnow(),
+        added_reason=reason,
+    ))
+    db.commit()
+    return (
+        db.query(Invoice).options(joinedload(Invoice.line_items))
+        .filter(Invoice.id == invoice_id).first()
+    )
+
+
 @router.patch("/invoices/{invoice_id}/line-items/{item_id}", response_model=InvoiceOut)
 def update_line_item(
     invoice_id: int,
@@ -633,6 +731,12 @@ def rename_invoice(
         value = getattr(body, field)
         if value is not None:
             setattr(inv, field, value.strip() or None)
+    if body.clear_vendor:
+        inv.vendor_id = None
+    elif body.vendor_id is not None:
+        if not db.get(Vendor, body.vendor_id):
+            raise HTTPException(status_code=404, detail="Vendor not found")
+        inv.vendor_id = body.vendor_id
     if body.clear_amounts:
         inv.taxable_total = inv.gst_percent = inv.gst_amount = inv.total_amount = None
     for field in ("taxable_total", "gst_percent", "gst_amount", "total_amount"):
@@ -642,12 +746,8 @@ def rename_invoice(
                 raise HTTPException(status_code=400, detail=f"{field} can't be negative")
             setattr(inv, field, value)
     db.commit()
-    return InvoiceSummaryOut(
-        id=inv.id, wholesaler_name=inv.wholesaler_name, invoice_no=inv.invoice_no,
-        invoice_date=inv.invoice_date, created_at=inv.created_at,
-        line_item_count=len(inv.line_items),
-        total_amount=float(inv.total_amount) if inv.total_amount is not None else None,
-    )
+    db.refresh(inv)
+    return _summary(inv)
 
 
 @router.delete("/invoices/{invoice_id}")
