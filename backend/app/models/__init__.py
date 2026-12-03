@@ -15,6 +15,7 @@ from app.models.invoice import Invoice, InvoiceLineItem
 from app.models.stock_verification import ScanSession, StripScanRecord
 from app.models.stock_management import Medicine, StockBatch, Vendor, StockAdjustment
 from app.models.grn import GRN, GRNItem
+from app.models.vendor_ledger import VendorLedgerEntry
 
 __all__ = [
     "User",
@@ -53,4 +54,5 @@ __all__ = [
     "StockAdjustment",
     "GRN",
     "GRNItem",
+    "VendorLedgerEntry",
 ]

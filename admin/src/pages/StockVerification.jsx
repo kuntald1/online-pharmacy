@@ -3,6 +3,7 @@ import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, Aler
 import Layout from "../components/Layout";
 import Button from "../components/Button";
 import { api } from "../api/client";
+import NotifyVendorModal from "../components/NotifyVendorModal";
 import MergeToStockModal from "../components/MergeToStockModal";
 import QuickVendorModal from "../components/QuickVendorModal";
 
@@ -614,6 +615,7 @@ export default function StockVerification() {
   const [exporting, setExporting] = useState(false);
   const [vendors, setVendors] = useState([]);
   const [merging, setMerging] = useState(false);
+  const [notifying, setNotifying] = useState(false);
   const [addingRow, setAddingRow] = useState(null); // prefill object, {} for a blank form
 
   // Mobile-app scanning progress for the currently open invoice — lets an
@@ -1089,6 +1091,15 @@ export default function StockVerification() {
                   Merge to stock
                 </button>
               )}
+              {STOCK_ONLY && invoice.vendor_id && (
+                <button
+                  onClick={() => setNotifying(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-sm text-ink hover:bg-bg"
+                  title="Record extra / short items in the vendor ledger and notify the vendor"
+                >
+                  Notify vendor
+                </button>
+              )}
               {STOCK_ONLY && (
                 <button
                   onClick={() => setAddingRow({})}
@@ -1399,6 +1410,7 @@ export default function StockVerification() {
           onCancel={() => setRenaming(null)}
         />
       )}
+      {notifying && <NotifyVendorModal invoiceId={invoice.id} onClose={() => setNotifying(false)} />}
       {merging && (
         <MergeToStockModal
           invoiceId={invoice.id}

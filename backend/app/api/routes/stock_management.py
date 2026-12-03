@@ -321,6 +321,10 @@ def delete_vendor(vendor_id: int, db: Session = Depends(get_db), _admin: User = 
         raise HTTPException(status_code=404, detail="Vendor not found")
     if db.query(StockBatch).filter(StockBatch.vendor_id == vendor_id).count():
         raise HTTPException(status_code=400, detail="This vendor has batches. Mark it inactive instead of deleting.")
+    from app.models.vendor_ledger import VendorLedgerEntry
+    from app.models.grn import GRN
+    if db.query(VendorLedgerEntry).filter(VendorLedgerEntry.vendor_id == vendor_id).count() or db.query(GRN).filter(GRN.vendor_id == vendor_id).count():
+        raise HTTPException(status_code=400, detail="This vendor has ledger or GRN history. Mark it inactive instead of deleting.")
     db.delete(v)
     db.commit()
     return {"status": "deleted"}
