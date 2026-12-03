@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
-from app.api.routes import auth, b2b, catalog, orders, cnf, admin_extras, uploads, products_import, customer_auth, reviews, relations, prescriptions, wishlist, health_packages, delivery_zones, profile, wallet, returns, stock_verification, admin_users, stock_management, grn, vendor_ledger
+from app.api.routes import auth, b2b, catalog, orders, cnf, admin_extras, uploads, products_import, customer_auth, reviews, relations, prescriptions, wishlist, health_packages, delivery_zones, profile, wallet, returns, stock_verification, admin_users, stock_management, grn, vendor_ledger, stock_transfers, stock_reports
 
 app = FastAPI(title="Healthycian API", version="0.1.0")
 
@@ -41,6 +41,8 @@ app.include_router(admin_users.router)
 app.include_router(stock_management.router)
 app.include_router(grn.router)
 app.include_router(vendor_ledger.router)
+app.include_router(stock_transfers.router)
+app.include_router(stock_reports.router)
 
 
 @app.get("/api/health")

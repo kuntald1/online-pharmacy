@@ -11,6 +11,8 @@ import CurrentStock from "./pages/CurrentStock";
 import Batches from "./pages/Batches";
 import Grns from "./pages/Grns";
 import VendorLedger from "./pages/VendorLedger";
+import StockTransfer from "./pages/StockTransfer";
+import StockReports from "./pages/StockReports";
 import Vendors from "./pages/Vendors";
 import Adjustments from "./pages/Adjustments";
 import StockDashboard from "./pages/StockDashboard";
@@ -74,6 +76,8 @@ export default function App() {
           <Route path="/adjustments" element={<ProtectedRoute><Adjustments /></ProtectedRoute>} />
           <Route path="/grns" element={<ProtectedRoute><Grns /></ProtectedRoute>} />
           <Route path="/vendor-ledger" element={<ProtectedRoute><VendorLedger /></ProtectedRoute>} />
+          <Route path="/stock-transfer" element={<ProtectedRoute><StockTransfer /></ProtectedRoute>} />
+          <Route path="/stock-reports" element={<ProtectedRoute><StockReports /></ProtectedRoute>} />
           <Route path="/vendors" element={<ProtectedRoute><Vendors /></ProtectedRoute>} />
           <Route path="/batches" element={<ProtectedRoute><Batches /></ProtectedRoute>} />
           <Route path="/users" element={<ProtectedRoute><Users /></ProtectedRoute>} />

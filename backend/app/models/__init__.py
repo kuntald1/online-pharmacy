@@ -16,6 +16,7 @@ from app.models.stock_verification import ScanSession, StripScanRecord
 from app.models.stock_management import Medicine, StockBatch, Vendor, StockAdjustment
 from app.models.grn import GRN, GRNItem
 from app.models.vendor_ledger import VendorLedgerEntry
+from app.models.stock_transfer import StockTransfer
 
 __all__ = [
     "User",
@@ -55,4 +56,5 @@ __all__ = [
     "GRN",
     "GRNItem",
     "VendorLedgerEntry",
+    "StockTransfer",
 ]
