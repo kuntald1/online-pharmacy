@@ -547,7 +547,9 @@ def create_adjustment(payload: AdjustmentIn, db: Session = Depends(get_db), admi
       damaged             current -= qty and damaged += qty
       expired             current -= qty (written off the shelf)
     The person logged in is recorded as the approver."""
-    batch = db.query(StockBatch).options(joinedload(StockBatch.medicine)).filter(StockBatch.id == payload.batch_id).with_for_update().first()
+    # Row lock on the batch only. No joinedload here: Postgres refuses
+    # FOR UPDATE on the nullable side of the outer join it would add.
+    batch = db.query(StockBatch).filter(StockBatch.id == payload.batch_id).with_for_update().first()
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
     before = batch.current_qty
