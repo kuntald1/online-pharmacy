@@ -28,6 +28,23 @@ class Medicine(Base):
     batches: Mapped[list["StockBatch"]] = relationship(back_populates="medicine")
 
 
+class Vendor(Base):
+    """Vendor Master — suppliers / wholesalers medicines are bought from."""
+    __tablename__ = "vendors"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    contact_person: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    gstin: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    batches: Mapped[list["StockBatch"]] = relationship(back_populates="vendor")
+
+
 class StockBatch(Base):
     """One batch of one medicine currently held in stock.
 
@@ -45,7 +62,8 @@ class StockBatch(Base):
     received_qty: Mapped[int] = mapped_column(Integer, default=0)
     current_qty: Mapped[int] = mapped_column(Integer, default=0)
     damaged_qty: Mapped[int] = mapped_column(Integer, default=0)
-    supplier: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    supplier: Mapped[str | None] = mapped_column(String(255), nullable=True)  # name copy of the vendor, kept for reports
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id"), nullable=True)
     purchase_rate: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     mrp: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     location: Mapped[str | None] = mapped_column(String(100), nullable=True)  # stock location / rack number
@@ -53,3 +71,4 @@ class StockBatch(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     medicine: Mapped["Medicine"] = relationship(back_populates="batches")
+    vendor: Mapped["Vendor | None"] = relationship(back_populates="batches")

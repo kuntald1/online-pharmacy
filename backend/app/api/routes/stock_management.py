@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.models.user import User
-from app.models.stock_management import Medicine, StockBatch
+from app.models.stock_management import Medicine, StockBatch, Vendor
 from app.api.deps import require_admin
 
 router = APIRouter(prefix="/api/stock-mgmt", tags=["stock-management"])
@@ -85,7 +85,7 @@ class BatchIn(BaseModel):
     received_qty: int = Field(default=0, ge=0)
     current_qty: int | None = Field(default=None, ge=0)  # blank = same as received
     damaged_qty: int = Field(default=0, ge=0)
-    supplier: str | None = None
+    vendor_id: int | None = None
     purchase_rate: float | None = Field(default=None, ge=0)
     mrp: float | None = Field(default=None, ge=0)
     location: str | None = None
@@ -98,7 +98,7 @@ class BatchUpdate(BaseModel):
     received_qty: int | None = Field(default=None, ge=0)
     current_qty: int | None = Field(default=None, ge=0)
     damaged_qty: int | None = Field(default=None, ge=0)
-    supplier: str | None = None
+    vendor_id: int | None = None
     purchase_rate: float | None = Field(default=None, ge=0)
     mrp: float | None = Field(default=None, ge=0)
     location: str | None = None
@@ -115,7 +115,8 @@ def _batch_out(b: StockBatch) -> dict:
         "received_qty": b.received_qty,
         "current_qty": b.current_qty,
         "damaged_qty": b.damaged_qty,
-        "supplier": b.supplier,
+        "vendor_id": b.vendor_id,
+        "supplier": b.vendor.name if b.vendor else b.supplier,
         "purchase_rate": float(b.purchase_rate) if b.purchase_rate is not None else None,
         "mrp": float(b.mrp) if b.mrp is not None else None,
         "location": b.location,
@@ -212,6 +213,118 @@ def delete_medicine(medicine_id: int, db: Session = Depends(get_db), _admin: Use
     return {"status": "deleted"}
 
 
+# ----------------------------------------------------------------- vendors
+
+class VendorIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    contact_person: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    gstin: str | None = None
+    address: str | None = None
+    is_active: bool = True
+
+
+class VendorUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    contact_person: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    gstin: str | None = None
+    address: str | None = None
+    is_active: bool | None = None
+
+
+class VendorOut(BaseModel):
+    id: int
+    name: str
+    contact_person: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    gstin: str | None = None
+    address: str | None = None
+    is_active: bool
+    batch_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+def _vendor_exists(db: Session, name: str, exclude_id: int | None = None) -> bool:
+    q = db.query(Vendor).filter(func.lower(Vendor.name) == name.lower())
+    if exclude_id:
+        q = q.filter(Vendor.id != exclude_id)
+    return db.query(q.exists()).scalar()
+
+
+@router.get("/vendors", response_model=list[VendorOut])
+def list_vendors(q: str | None = None, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    query = db.query(Vendor)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.filter(Vendor.name.ilike(like) | Vendor.phone.ilike(like) | Vendor.gstin.ilike(like))
+    counts = dict(db.query(StockBatch.vendor_id, func.count(StockBatch.id)).group_by(StockBatch.vendor_id).all())
+    out = []
+    for v in query.order_by(Vendor.name).all():
+        item = VendorOut.model_validate(v)
+        item.batch_count = counts.get(v.id, 0)
+        out.append(item)
+    return out
+
+
+@router.post("/vendors", response_model=VendorOut)
+def create_vendor(payload: VendorIn, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    name = payload.name.strip()
+    if _vendor_exists(db, name):
+        raise HTTPException(status_code=400, detail="A vendor with this name already exists")
+    v = Vendor(
+        name=name, contact_person=_clean(payload.contact_person), phone=_clean(payload.phone),
+        email=_clean(payload.email), gstin=_clean(payload.gstin), address=_clean(payload.address),
+        is_active=payload.is_active,
+    )
+    db.add(v)
+    db.commit()
+    db.refresh(v)
+    return VendorOut.model_validate(v)
+
+
+@router.patch("/vendors/{vendor_id}", response_model=VendorOut)
+def update_vendor(vendor_id: int, payload: VendorUpdate, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    v = db.get(Vendor, vendor_id)
+    if not v:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("name"):
+        new_name = changes["name"].strip()
+        if _vendor_exists(db, new_name, exclude_id=v.id):
+            raise HTTPException(status_code=400, detail="A vendor with this name already exists")
+        v.name = new_name
+        # keep the name copy on this vendor's batches in step
+        db.query(StockBatch).filter(StockBatch.vendor_id == v.id).update({"supplier": new_name})
+    for k in ("contact_person", "phone", "email", "gstin", "address"):
+        if k in changes:
+            setattr(v, k, _clean(changes[k]))
+    if changes.get("is_active") is not None:
+        v.is_active = changes["is_active"]
+    db.commit()
+    db.refresh(v)
+    item = VendorOut.model_validate(v)
+    item.batch_count = db.query(func.count(StockBatch.id)).filter(StockBatch.vendor_id == v.id).scalar() or 0
+    return item
+
+
+@router.delete("/vendors/{vendor_id}")
+def delete_vendor(vendor_id: int, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    v = db.get(Vendor, vendor_id)
+    if not v:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    if db.query(StockBatch).filter(StockBatch.vendor_id == vendor_id).count():
+        raise HTTPException(status_code=400, detail="This vendor has batches. Mark it inactive instead of deleting.")
+    db.delete(v)
+    db.commit()
+    return {"status": "deleted"}
+
+
 # ----------------------------------------------------------------- batches
 
 @router.get("/batches")
@@ -222,7 +335,7 @@ def list_batches(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ):
-    query = db.query(StockBatch).options(joinedload(StockBatch.medicine))
+    query = db.query(StockBatch).options(joinedload(StockBatch.medicine), joinedload(StockBatch.vendor))
     if medicine_id:
         query = query.filter(StockBatch.medicine_id == medicine_id)
     if q:
@@ -238,6 +351,11 @@ def list_batches(
 def create_batch(payload: BatchIn, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
     if not db.get(Medicine, payload.medicine_id):
         raise HTTPException(status_code=404, detail="Medicine not found")
+    vendor = None
+    if payload.vendor_id:
+        vendor = db.get(Vendor, payload.vendor_id)
+        if not vendor:
+            raise HTTPException(status_code=404, detail="Vendor not found")
     batch_no = payload.batch_no.strip()
     if db.query(StockBatch).filter(
         StockBatch.medicine_id == payload.medicine_id, func.lower(StockBatch.batch_no) == batch_no.lower()
@@ -253,7 +371,8 @@ def create_batch(payload: BatchIn, db: Session = Depends(get_db), _admin: User =
         received_qty=payload.received_qty,
         current_qty=payload.received_qty if payload.current_qty is None else payload.current_qty,
         damaged_qty=payload.damaged_qty,
-        supplier=_clean(payload.supplier),
+        vendor_id=vendor.id if vendor else None,
+        supplier=vendor.name if vendor else None,
         purchase_rate=payload.purchase_rate,
         mrp=payload.mrp,
         location=_clean(payload.location),
@@ -284,9 +403,16 @@ def update_batch(batch_id: int, payload: BatchUpdate, db: Session = Depends(get_
     for k in ("received_qty", "current_qty", "damaged_qty"):
         if k in changes and changes[k] is not None:
             setattr(b, k, changes[k])
-    for k in ("supplier", "location"):
-        if k in changes:
-            setattr(b, k, _clean(changes[k]))
+    if "location" in changes:
+        b.location = _clean(changes["location"])
+    if "vendor_id" in changes:
+        if changes["vendor_id"]:
+            vendor = db.get(Vendor, changes["vendor_id"])
+            if not vendor:
+                raise HTTPException(status_code=404, detail="Vendor not found")
+            b.vendor_id, b.supplier = vendor.id, vendor.name
+        else:
+            b.vendor_id, b.supplier = None, None
     if b.mfg_date and b.exp_date and b.exp_date < b.mfg_date:
         db.rollback()
         raise HTTPException(status_code=400, detail="Expiry date is before manufacturing date")

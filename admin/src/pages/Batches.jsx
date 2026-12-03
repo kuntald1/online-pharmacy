@@ -20,18 +20,39 @@ const FILTERS = [
   { value: "expiring", label: "Expiring" },
   { value: "expired", label: "Expired" },
 ];
+// Expiry is typed the way it is printed on a strip: MM/YYYY, MM-YYYY, MM/YY or Mar-27.
+const MONTHS = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+function parseExpiry(text) {
+  const t = (text || "").trim().toLowerCase();
+  if (!t) return null;
+  let m, y;
+  let mt = t.match(/^(\d{1,2})\s*[\/\-.]\s*(\d{2}|\d{4})$/);
+  if (mt) { m = Number(mt[1]); y = Number(mt[2]); }
+  else {
+    mt = t.match(/^([a-z]{3})[a-z]*\s*[\/\-.\s]\s*(\d{2}|\d{4})$/);
+    if (mt && MONTHS.includes(mt[1])) { m = MONTHS.indexOf(mt[1]) + 1; y = Number(mt[2]); }
+  }
+  if (!m || m < 1 || m > 12) throw new Error("Enter expiry as MM/YYYY, e.g. 03/2027");
+  if (y < 100) y += 2000;
+  const last = new Date(y, m, 0).getDate(); // last day of that month
+  return `${y}-${String(m).padStart(2, "0")}-${String(last).padStart(2, "0")}`;
+}
+const fmtExpiry = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
+const fmtMonthYear = (d) => (d ? new Date(d).toLocaleDateString("en-IN", { month: "short", year: "numeric" }) : "—");
+
 const num = (v) => (v === "" || v == null ? null : Number(v));
 
-function BatchModal({ batch, medicines, onClose, onSaved }) {
+function BatchModal({ batch, medicines, vendors, onVendorAdded, onClose, onSaved }) {
+  const [addingVendor, setAddingVendor] = useState(false);
   const [f, setF] = useState({
     medicine_id: batch?.medicine_id ?? "",
     batch_no: batch?.batch_no ?? "",
     mfg_date: batch?.mfg_date ?? "",
-    exp_date: batch?.exp_date ?? "",
+    exp_date: fmtExpiry(batch?.exp_date),
     received_qty: batch?.received_qty ?? "",
     current_qty: batch?.current_qty ?? "",
     damaged_qty: batch?.damaged_qty ?? 0,
-    supplier: batch?.supplier ?? "",
+    vendor_id: batch?.vendor_id ?? "",
     purchase_rate: batch?.purchase_rate ?? "",
     mrp: batch?.mrp ?? "",
     location: batch?.location ?? "",
@@ -42,14 +63,22 @@ function BatchModal({ batch, medicines, onClose, onSaved }) {
 
   async function submit(e) {
     e.preventDefault();
-    setErr(""); setBusy(true);
+    setErr("");
+    let expIso;
+    try {
+      expIso = parseExpiry(f.exp_date);
+    } catch (ex) {
+      setErr(ex.message);
+      return;
+    }
+    setBusy(true);
     const body = {
       batch_no: f.batch_no,
       mfg_date: f.mfg_date || null,
-      exp_date: f.exp_date || null,
+      exp_date: expIso,
       received_qty: num(f.received_qty) ?? 0,
       damaged_qty: num(f.damaged_qty) ?? 0,
-      supplier: f.supplier,
+      vendor_id: f.vendor_id ? Number(f.vendor_id) : null,
       purchase_rate: num(f.purchase_rate),
       mrp: num(f.mrp),
       location: f.location,
@@ -86,13 +115,23 @@ function BatchModal({ batch, medicines, onClose, onSaved }) {
           </Field>
           <Field label="Batch number *"><input className={inputClass} value={f.batch_no} onChange={set("batch_no")} required /></Field>
           <Field label="Manufacturing date"><input type="date" className={inputClass} value={f.mfg_date} onChange={set("mfg_date")} /></Field>
-          <Field label="Expiry date"><input type="date" className={inputClass} value={f.exp_date} onChange={set("exp_date")} /></Field>
+          <Field label="Expiry (MM/YYYY)"><input className={inputClass} value={f.exp_date} onChange={set("exp_date")} placeholder="e.g. 03/2027" /></Field>
           <Field label="Received quantity"><input type="number" min="0" className={inputClass} value={f.received_qty} onChange={set("received_qty")} /></Field>
           <Field label={batch ? "Current quantity" : "Current quantity (blank = same as received)"}>
             <input type="number" min="0" className={inputClass} value={f.current_qty} onChange={set("current_qty")} />
           </Field>
           <Field label="Damaged quantity"><input type="number" min="0" className={inputClass} value={f.damaged_qty} onChange={set("damaged_qty")} /></Field>
-          <Field label="Supplier"><input className={inputClass} value={f.supplier} onChange={set("supplier")} /></Field>
+          <Field label="Supplier (vendor)">
+            <select
+              className={inputClass}
+              value={f.vendor_id}
+              onChange={(e) => (e.target.value === "__new" ? setAddingVendor(true) : set("vendor_id")(e))}
+            >
+              <option value="">—</option>
+              {vendors.filter((v) => v.is_active || v.id === batch?.vendor_id).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              <option value="__new">+ Add new vendor…</option>
+            </select>
+          </Field>
           <Field label="Purchase rate (₹)"><input type="number" min="0" step="0.01" className={inputClass} value={f.purchase_rate} onChange={set("purchase_rate")} /></Field>
           <Field label="MRP (₹)"><input type="number" min="0" step="0.01" className={inputClass} value={f.mrp} onChange={set("mrp")} /></Field>
           <Field label="Location / rack"><input className={inputClass} value={f.location} onChange={set("location")} /></Field>
@@ -103,6 +142,47 @@ function BatchModal({ batch, medicines, onClose, onSaved }) {
           <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
         </div>
       </form>
+      {addingVendor && (
+        <QuickVendorModal
+          onClose={() => setAddingVendor(false)}
+          onCreated={(v) => { onVendorAdded(v); setF((cur) => ({ ...cur, vendor_id: v.id })); setAddingVendor(false); }}
+        />
+      )}
+    </SimpleModal>
+  );
+}
+
+function QuickVendorModal({ onClose, onCreated }) {
+  const [f, setF] = useState({ name: "", phone: "", gstin: "" });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    setErr(""); setBusy(true);
+    try {
+      const v = await api.post("/api/stock-mgmt/vendors", { name: f.name, phone: f.phone || null, gstin: f.gstin || null });
+      onCreated(v);
+    } catch (ex) {
+      setErr(ex.message || "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SimpleModal title="New vendor" onClose={onClose}>
+      <form onSubmit={submit}>
+        <Field label="Vendor name *"><input className={inputClass} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required autoFocus /></Field>
+        <Field label="Phone"><input className={inputClass} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+        <Field label="GSTIN"><input className={inputClass} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value })} /></Field>
+        {err && <p className="text-sm text-red mb-3">{err}</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Add vendor"}</Button>
+        </div>
+      </form>
     </SimpleModal>
   );
 }
@@ -110,6 +190,7 @@ function BatchModal({ batch, medicines, onClose, onSaved }) {
 export default function Batches() {
   const [rows, setRows] = useState([]);
   const [medicines, setMedicines] = useState([]);
+  const [vendors, setVendors] = useState([]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
@@ -128,7 +209,10 @@ export default function Batches() {
     const t = setTimeout(load, 300);
     return () => clearTimeout(t);
   }, [search, status]);
-  useEffect(() => { api.get("/api/stock-mgmt/medicines").then(setMedicines).catch(() => {}); }, []);
+  useEffect(() => {
+    api.get("/api/stock-mgmt/medicines").then(setMedicines).catch(() => {});
+    api.get("/api/stock-mgmt/vendors").then(setVendors).catch(() => {});
+  }, []);
 
   async function doDelete(b) {
     setErr("");
@@ -146,7 +230,7 @@ export default function Batches() {
     { key: "medicine_name", header: "Medicine", render: (r) => <span className="font-medium text-ink">{r.medicine_name}</span> },
     { key: "batch_no", header: "Batch" },
     { key: "mfg_date", header: "MFG", render: (r) => fmtDate(r.mfg_date) },
-    { key: "exp_date", header: "EXP", render: (r) => fmtDate(r.exp_date) },
+    { key: "exp_date", header: "EXP", render: (r) => fmtMonthYear(r.exp_date) },
     { key: "received_qty", header: "Received" },
     { key: "current_qty", header: "Current", render: (r) => <span className="font-semibold">{r.current_qty}</span> },
     { key: "supplier", header: "Supplier", render: (r) => r.supplier || "—" },
@@ -184,7 +268,7 @@ export default function Batches() {
       {err && <p className="text-sm text-red mb-3">{err}</p>}
       {loading ? <p className="text-ink-soft text-sm">Loading…</p> : <DataTable columns={columns} rows={rows} emptyMessage="No batches yet." />}
 
-      {modal && <BatchModal batch={modal.batch} medicines={medicines} onClose={() => setModal(null)} onSaved={load} />}
+      {modal && <BatchModal batch={modal.batch} medicines={medicines} vendors={vendors} onVendorAdded={(v) => setVendors((cur) => [...cur, v])} onClose={() => setModal(null)} onSaved={load} />}
       {confirm && (
         <SimpleModal title="Delete batch?" onClose={() => setConfirm(null)}>
           <p className="text-sm text-ink-soft mb-5">Batch {confirm.batch_no} of “{confirm.medicine_name}” ({confirm.current_qty} in stock) will be removed. This cannot be undone.</p>
