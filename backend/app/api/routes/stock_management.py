@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.models.user import User
-from app.models.stock_management import Medicine, StockBatch, Vendor
+from app.models.stock_management import Medicine, StockBatch, Vendor, StockAdjustment
 from app.api.deps import require_admin
 
 router = APIRouter(prefix="/api/stock-mgmt", tags=["stock-management"])
@@ -487,3 +488,88 @@ def current_stock(
             ],
         })
     return rows
+
+
+# ------------------------------------------------------------- adjustments
+
+AdjustmentType = Literal["increase", "decrease", "damaged", "expired", "missing"]
+
+
+class AdjustmentIn(BaseModel):
+    batch_id: int
+    adjustment_type: AdjustmentType
+    quantity: int = Field(gt=0)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+def _adjustment_out(a: StockAdjustment) -> dict:
+    return {
+        "id": a.id,
+        "created_at": a.created_at,
+        "medicine_name": a.batch.medicine.name if a.batch and a.batch.medicine else None,
+        "batch_no": a.batch.batch_no if a.batch else None,
+        "adjustment_type": a.adjustment_type,
+        "quantity": a.quantity,
+        "qty_before": a.qty_before,
+        "qty_after": a.qty_after,
+        "reason": a.reason,
+        "approved_by": a.approved_by.name if a.approved_by else None,
+    }
+
+
+@router.get("/adjustments")
+def list_adjustments(
+    adjustment_type: str | None = None,
+    q: str | None = None,
+    limit: int = Query(default=200, le=500),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    query = (
+        db.query(StockAdjustment)
+        .options(joinedload(StockAdjustment.batch).joinedload(StockBatch.medicine), joinedload(StockAdjustment.approved_by))
+    )
+    if adjustment_type:
+        query = query.filter(StockAdjustment.adjustment_type == adjustment_type)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.join(StockBatch, StockAdjustment.batch_id == StockBatch.id).join(Medicine, StockBatch.medicine_id == Medicine.id).filter(
+            Medicine.name.ilike(like) | StockBatch.batch_no.ilike(like)
+        )
+    return [_adjustment_out(a) for a in query.order_by(StockAdjustment.created_at.desc()).limit(limit).all()]
+
+
+@router.post("/adjustments")
+def create_adjustment(payload: AdjustmentIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Applies one correction to a batch's on-hand quantity.
+      increase            current += qty
+      decrease / missing  current -= qty
+      damaged             current -= qty and damaged += qty
+      expired             current -= qty (written off the shelf)
+    The person logged in is recorded as the approver."""
+    batch = db.query(StockBatch).options(joinedload(StockBatch.medicine)).filter(StockBatch.id == payload.batch_id).with_for_update().first()
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    before = batch.current_qty
+    if payload.adjustment_type == "increase":
+        batch.current_qty = before + payload.quantity
+    else:
+        if payload.quantity > before:
+            raise HTTPException(status_code=400, detail=f"Only {before} in stock for this batch")
+        batch.current_qty = before - payload.quantity
+        if payload.adjustment_type == "damaged":
+            batch.damaged_qty += payload.quantity
+    batch.updated_at = datetime.utcnow()
+    adj = StockAdjustment(
+        batch_id=batch.id,
+        adjustment_type=payload.adjustment_type,
+        quantity=payload.quantity,
+        qty_before=before,
+        qty_after=batch.current_qty,
+        reason=payload.reason.strip(),
+        approved_by_id=admin.id,
+    )
+    db.add(adj)
+    db.commit()
+    db.refresh(adj)
+    return _adjustment_out(adj)

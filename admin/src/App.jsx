@@ -10,6 +10,7 @@ import Medicines from "./pages/Medicines";
 import CurrentStock from "./pages/CurrentStock";
 import Batches from "./pages/Batches";
 import Vendors from "./pages/Vendors";
+import Adjustments from "./pages/Adjustments";
 import StockDashboard from "./pages/StockDashboard";
 
 const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
@@ -68,6 +69,7 @@ export default function App() {
           <Route path="/cms" element={<ProtectedRoute><CMS /></ProtectedRoute>} />
           <Route path="/medicines" element={<ProtectedRoute><Medicines /></ProtectedRoute>} />
           <Route path="/current-stock" element={<ProtectedRoute><CurrentStock /></ProtectedRoute>} />
+          <Route path="/adjustments" element={<ProtectedRoute><Adjustments /></ProtectedRoute>} />
           <Route path="/vendors" element={<ProtectedRoute><Vendors /></ProtectedRoute>} />
           <Route path="/batches" element={<ProtectedRoute><Batches /></ProtectedRoute>} />
           <Route path="/users" element={<ProtectedRoute><Users /></ProtectedRoute>} />

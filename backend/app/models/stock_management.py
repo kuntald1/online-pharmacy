@@ -72,3 +72,23 @@ class StockBatch(Base):
 
     medicine: Mapped["Medicine"] = relationship(back_populates="batches")
     vendor: Mapped["Vendor | None"] = relationship(back_populates="batches")
+
+
+class StockAdjustment(Base):
+    """Manual correction of one batch's on-hand quantity. Rows are never
+    edited or deleted — a mistake is fixed with an opposite adjustment, so
+    the history stays a trustworthy audit trail."""
+    __tablename__ = "stock_adjustments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch_id: Mapped[int] = mapped_column(ForeignKey("stock_batches.id"))
+    adjustment_type: Mapped[str] = mapped_column(String(20))  # increase | decrease | damaged | expired | missing
+    quantity: Mapped[int] = mapped_column(Integer)
+    qty_before: Mapped[int] = mapped_column(Integer)
+    qty_after: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(500))
+    approved_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    batch: Mapped["StockBatch"] = relationship()
+    approved_by: Mapped["User"] = relationship()

@@ -13,7 +13,7 @@ from app.models.wallet import WalletTransaction
 from app.models.return_request import ReturnRequest
 from app.models.invoice import Invoice, InvoiceLineItem
 from app.models.stock_verification import ScanSession, StripScanRecord
-from app.models.stock_management import Medicine, StockBatch, Vendor
+from app.models.stock_management import Medicine, StockBatch, Vendor, StockAdjustment
 
 __all__ = [
     "User",
@@ -49,4 +49,5 @@ __all__ = [
     "Medicine",
     "StockBatch",
     "Vendor",
+    "StockAdjustment",
 ]
