@@ -45,6 +45,15 @@ class Invoice(Base):
     @property
     def vendor_name(self) -> str | None:
         return self.vendor.name if self.vendor else None
+
+    @property
+    def merge_status(self) -> str:
+        """not_merged / partly / merged — 'merged' once every row has been
+        received into stock up to its invoice quantity."""
+        items = self.line_items
+        if not any((li.merged_qty or 0) > 0 for li in items):
+            return "not_merged"
+        return "merged" if all((li.merged_qty or 0) >= li.qty for li in items) else "partly"
     line_items: Mapped[list["InvoiceLineItem"]] = relationship(back_populates="invoice", order_by="InvoiceLineItem.id")
 
 
@@ -82,6 +91,11 @@ class InvoiceLineItem(Base):
     added_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     added_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     added_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    # How much of the scanned quantity has already been merged into stock
+    # (via GRNs), and which Medicine Master entry it was mapped to.
+    merged_qty: Mapped[int] = mapped_column(Integer, default=0)
+    medicine_id: Mapped[int | None] = mapped_column(ForeignKey("medicines.id"), nullable=True)
 
     invoice: Mapped["Invoice"] = relationship(back_populates="line_items")
     added_by: Mapped["User | None"] = relationship(foreign_keys=[added_by_id])

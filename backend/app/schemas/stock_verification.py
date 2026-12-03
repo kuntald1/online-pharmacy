@@ -22,6 +22,7 @@ class InvoiceLineItemOut(BaseModel):
     added_reason: str | None = None
     added_by_name: str | None = None
     added_at: datetime | None = None
+    merged_qty: int = 0
 
     class Config:
         from_attributes = True
@@ -43,6 +44,7 @@ class InvoiceOut(BaseModel):
     total_amount: float | None = None
     vendor_id: int | None = None
     vendor_name: str | None = None
+    merge_status: str = "not_merged"
     created_at: datetime
     line_items: list[InvoiceLineItemOut] = []
 
@@ -64,6 +66,7 @@ class InvoiceSummaryOut(BaseModel):
     vendor_id: int | None = None
     vendor_name: str | None = None
     manual_item_count: int = 0
+    merge_status: str = "not_merged"
 
     class Config:
         from_attributes = True

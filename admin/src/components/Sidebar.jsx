@@ -3,7 +3,7 @@ import { useState } from "react";
 import {
   LayoutDashboard, Package, FolderTree, Tags, Image as ImageIcon,
   ClipboardList, ShieldCheck, Send, ChevronRight, LogOut,
-  Users, Boxes, Ticket, Megaphone, BarChart3, FileText, Settings as SettingsIcon, Star, Stethoscope, MapPin, RotateCcw, ScanLine, Pill, Layers, Truck, SlidersHorizontal,
+  Users, Boxes, Ticket, Megaphone, BarChart3, FileText, Settings as SettingsIcon, Star, Stethoscope, MapPin, RotateCcw, ScanLine, Pill, Layers, Truck, PackageCheck, SlidersHorizontal,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import Logo from "./Logo";
@@ -31,6 +31,7 @@ const NAV_SECTIONS = [
     label: "Stock Management",
     items: [
       { to: "/medicines", label: "Medicine Master", icon: Pill, stockOnly: true },
+      { to: "/grns", label: "Stock Receiving (GRN)", icon: PackageCheck, stockOnly: true },
       { to: "/current-stock", label: "Current Stock", icon: Boxes, stockOnly: true },
       { to: "/batches", label: "Batches", icon: Layers, stockOnly: true },
       { to: "/adjustments", label: "Stock Adjustment", icon: SlidersHorizontal, stockOnly: true },
@@ -77,7 +78,7 @@ const NAV_SECTIONS = [
 // Set VITE_STOCK_ONLY=true at build time (stock.healthycianlab.com) to show
 // only these links. The default build (flag unset) keeps the full menu.
 const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
-const STOCK_ONLY_LINKS = ["/", "/stock-verification", "/medicines", "/current-stock", "/batches", "/adjustments", "/vendors", "/users", "/settings"];
+const STOCK_ONLY_LINKS = ["/", "/stock-verification", "/medicines", "/grns", "/current-stock", "/batches", "/adjustments", "/vendors", "/users", "/settings"];
 const VISIBLE_SECTIONS = STOCK_ONLY
   ? NAV_SECTIONS
       .map((section) => ({ ...section, items: section.items.filter((item) => STOCK_ONLY_LINKS.includes(item.to)) }))

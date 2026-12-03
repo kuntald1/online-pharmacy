@@ -54,7 +54,7 @@ def build_invoice_xlsx(db: Session, invoice: Invoice) -> bytes:
     ws["A3"].font = Font(color="666666", size=9)
 
     headers = ["Product", "Batch", "MFG", "Exp", "HSN", "Pack type", "Pack", "Invoice qty", "Scan qty", "Difference",
-               "MRP", "Rate", "Disc %", "Taxable value", "Scan status", "Expiry", "Scan attempt", "User"]
+               "MRP", "Rate", "Disc %", "Taxable value", "Scan status", "Expiry", "Scan attempt", "User", "Source"]
     hr = 5
     thin = Side(style="thin", color="C9D4D2")
     for c, h in enumerate(headers, 1):
@@ -77,6 +77,8 @@ def build_invoice_xlsx(db: Session, invoice: Invoice) -> bytes:
             _STATUS_LABEL.get(status, status),
             {"expired": "Expired", "expiring": "Expiring soon"}.get(exp_state, ""),
             (cr or {}).get("attempts_taken") or "", (cr or {}).get("scanned_by_label") or "",
+            (f"MANUAL — not on vendor invoice{(': ' + item.added_reason) if item.added_reason else ''}"
+             f"{(' (by ' + item.added_by_name + ')') if item.added_by_name else ''}") if item.added_manually else "",
         ]
         for c, v in enumerate(values, 1):
             cell = ws.cell(row=r, column=c, value=v)
@@ -116,7 +118,7 @@ def build_invoice_xlsx(db: Session, invoice: Invoice) -> bytes:
             if isinstance(cell.value, float):
                 cell.number_format = "#,##0.00"
 
-    widths = [30, 18, 10, 10, 11, 10, 8, 11, 9, 11, 10, 10, 8, 14, 16, 14, 12, 14]
+    widths = [30, 18, 10, 10, 11, 10, 8, 11, 9, 11, 10, 10, 8, 14, 16, 14, 12, 14, 38]
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = ws.cell(row=hr + 1, column=1)

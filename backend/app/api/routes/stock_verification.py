@@ -94,6 +94,7 @@ def _summary(inv: Invoice) -> InvoiceSummaryOut:
         vendor_id=inv.vendor_id,
         vendor_name=inv.vendor_name,
         manual_item_count=sum(1 for li in inv.line_items if li.added_manually),
+        merge_status=inv.merge_status,
     )
 
 
@@ -473,6 +474,40 @@ def compare_scan_session(
     return result
 
 
+def _guard_merged_scans(db: Session, session_id: int, batch_variants: list[str], new_batch_no: str | None = None, new_qty: int | None = None):
+    """Scans already received into stock (merged) must not be removed or
+    lowered here — that would leave stock higher than what was counted.
+    Corrections after a merge go through Stock Adjustment."""
+    sess = db.query(ScanSession).filter(ScanSession.id == session_id).first()
+    if not sess:
+        return
+    wanted = {(v or "").strip().lower() for v in batch_variants}
+    if not wanted:
+        return
+    group = next(
+        (row for row in get_grouped_scan_rows(db, session_id)
+         if wanted & {(v or "").strip().lower() for v in row["batch_variants"]}),
+        None,
+    )
+    if not group:
+        return
+    key = (group["batch_no"] or "").strip().lower()
+    item = (
+        db.query(InvoiceLineItem)
+        .filter(InvoiceLineItem.invoice_id == sess.invoice_id, func.lower(InvoiceLineItem.batch_no) == key,
+                InvoiceLineItem.merged_qty > 0)
+        .first()
+    )
+    if not item:
+        return
+    msg = (f'"{item.product_name}" (batch {item.batch_no}) already has {item.merged_qty} received into stock. '
+           "Use Stock Adjustment to correct stock instead.")
+    if new_batch_no is None and new_qty is None:  # delete
+        raise HTTPException(status_code=400, detail=msg)
+    if (new_batch_no is not None and new_batch_no.strip().lower() != key) or (new_qty is not None and new_qty < item.merged_qty):
+        raise HTTPException(status_code=400, detail=msg)
+
+
 @router.delete("/scan-sessions/{session_id}/scanned-batch")
 def delete_scanned_batch_endpoint(
     session_id: int,
@@ -485,6 +520,7 @@ def delete_scanned_batch_endpoint(
     the row's own batch_variants field (see GroupedScanRowOut /
     CompareRowOut), so this targets exactly the underlying scans that
     were merged into that one displayed row, nothing else."""
+    _guard_merged_scans(db, session_id, body.batch_variants)
     deleted = delete_scanned_batch(db, session_id, body.batch_variants)
     return {"deleted": deleted}
 
@@ -503,6 +539,7 @@ def edit_scanned_batch_endpoint(
     empty in that case)."""
     if not body.new_batch_no or not body.new_batch_no.strip():
         raise HTTPException(status_code=400, detail="Batch number can't be empty")
+    _guard_merged_scans(db, session_id, body.batch_variants, body.new_batch_no, body.new_qty)
     final_count = edit_scanned_batch(
         db, session_id, admin.id,
         body.batch_variants, body.new_medicine_name, body.new_batch_no.strip(), body.new_exp_date, body.new_qty,
@@ -639,6 +676,11 @@ def update_line_item(
     """Corrects one invoice row — typically an AI misread of Pack, Batch,
     Exp or Qty. Only the fields sent are changed."""
     item = _get_line_item(db, invoice_id, item_id)
+    if (item.merged_qty or 0) > 0:
+        if body.batch_no is not None and body.batch_no.strip().lower() != (item.batch_no or "").strip().lower():
+            raise HTTPException(status_code=400, detail="This row is already received into stock — its batch number can't be changed.")
+        if body.qty is not None and body.qty < item.merged_qty:
+            raise HTTPException(status_code=400, detail=f"{item.merged_qty} of this row are already received into stock — qty can't go below that.")
     if body.product_name is not None:
         if not body.product_name.strip():
             raise HTTPException(status_code=400, detail="Product name can't be empty")
@@ -689,6 +731,8 @@ def delete_line_item(
     its batch, in every scan session of this invoice, so nothing is left
     behind as a stray 'not on invoice' row."""
     item = _get_line_item(db, invoice_id, item_id)
+    if (item.merged_qty or 0) > 0:
+        raise HTTPException(status_code=400, detail="This row is already received into stock, so it can't be deleted. Use Stock Adjustment to correct stock.")
     batch_key = (item.batch_no or "").strip().lower()
 
     sessions = db.query(ScanSession).filter(ScanSession.invoice_id == invoice_id).all()
@@ -760,6 +804,8 @@ def delete_invoice(
     inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    if db.query(InvoiceLineItem).filter(InvoiceLineItem.invoice_id == invoice_id, InvoiceLineItem.merged_qty > 0).first():
+        raise HTTPException(status_code=400, detail="Part of this invoice is already received into stock (GRN), so it can't be deleted.")
     sessions = db.query(ScanSession).filter(ScanSession.invoice_id == invoice_id).all()
     session_ids = [x.id for x in sessions]
     for sess in sessions:

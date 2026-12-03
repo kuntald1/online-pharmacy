@@ -3,11 +3,18 @@ import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, Aler
 import Layout from "../components/Layout";
 import Button from "../components/Button";
 import { api } from "../api/client";
+import MergeToStockModal from "../components/MergeToStockModal";
 import QuickVendorModal from "../components/QuickVendorModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 // Vendor Master + "add row to invoice" are part of the stock-management build only.
 const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
+
+function MergePill({ status }) {
+  if (!STOCK_ONLY || !status) return null;
+  const m = { not_merged: ["Not merged", "bg-gray-100 text-gray-600"], partly: ["Partly merged", "bg-amber-100 text-amber-800"], merged: ["Merged", "bg-green-100 text-green-700"] }[status];
+  return m ? <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ${m[1]}`}>{m[0]}</span> : null;
+}
 
 const money = (v) => (v === null || v === undefined || v === "" ? "—" : Number(v).toFixed(2));
 // "" -> null, otherwise a number (used when sending edited money fields).
@@ -606,6 +613,7 @@ export default function StockVerification() {
   const [renaming, setRenaming] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [vendors, setVendors] = useState([]);
+  const [merging, setMerging] = useState(false);
   const [addingRow, setAddingRow] = useState(null); // prefill object, {} for a blank form
 
   // Mobile-app scanning progress for the currently open invoice — lets an
@@ -997,6 +1005,7 @@ export default function StockVerification() {
                             Invoice {inv.invoice_no || "—"} · {inv.line_item_count} items
                             {STOCK_ONLY && inv.vendor_name && <> · Vendor: {inv.vendor_name}</>}
                           </p>
+                          <div className="mt-1"><MergePill status={inv.merge_status} /></div>
                           {inv.manual_item_count > 0 && (
                             <span
                               className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800"
@@ -1070,6 +1079,16 @@ export default function StockVerification() {
               )}
             </div>
             <div className="flex items-center gap-2">
+              {STOCK_ONLY && <MergePill status={invoice.merge_status} />}
+              {STOCK_ONLY && (
+                <button
+                  onClick={() => setMerging(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-teal text-white text-sm hover:opacity-90"
+                  title="Add the scanned quantities to Current Stock (creates a GRN)"
+                >
+                  Merge to stock
+                </button>
+              )}
               {STOCK_ONLY && (
                 <button
                   onClick={() => setAddingRow({})}
@@ -1234,6 +1253,9 @@ export default function StockVerification() {
                       <td className="px-4 py-3 text-ink">{money(item.taxable_value)}</td>
                       <td className="px-4 py-3 text-ink font-medium">
                         {compareRow ? compareRow.scanned_qty : 0}
+                        {STOCK_ONLY && item.merged_qty > 0 && (
+                          <span className="block text-[11px] font-normal text-green-700">Merged {item.merged_qty}</span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         {compareRow ? (
@@ -1375,6 +1397,13 @@ export default function StockVerification() {
           onVendorAdded={(v) => setVendors((cur) => [...cur, v])}
           onSave={saveRename}
           onCancel={() => setRenaming(null)}
+        />
+      )}
+      {merging && (
+        <MergeToStockModal
+          invoiceId={invoice.id}
+          onClose={() => setMerging(false)}
+          onDone={() => openInvoice(invoice.id)}
         />
       )}
       {addingRow && <AddRowModal prefill={addingRow} onSave={saveNewRow} onCancel={() => setAddingRow(null)} />}

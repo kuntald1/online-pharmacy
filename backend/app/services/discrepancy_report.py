@@ -71,6 +71,11 @@ def build_report(db: Session, session_id: int) -> dict:
             expired.append(base)
         elif state == "expiring":
             expiring.append(base)
+    manual = [
+        {"product": li.product_name, "batch": li.batch_no, "qty": li.qty,
+         "reason": li.added_reason or "—", "by": li.added_by_name or "—"}
+        for li in invoice.line_items if li.added_manually
+    ]
     unexpected = [
         {"product": u.get("medicine_name") or "— unassigned —", "batch": u.get("batch_no"), "exp": u.get("exp_date"), "scanned": u.get("qty")}
         for u in result["unexpected_scans"]
@@ -87,6 +92,7 @@ def build_report(db: Session, session_id: int) -> dict:
             ("unexpected", "Not on this invoice (new items)", unexpected, ["product", "batch", "exp", "scanned"], ["Product", "Batch", "Exp", "Scanned"]),
             ("expired", "Expired", expired, ["product", "batch", "exp", "expected"], ["Product", "Batch", "Exp", "Invoice qty"]),
             ("expiring", "Expiring within 3 months", expiring, ["product", "batch", "exp", "expected"], ["Product", "Batch", "Exp", "Invoice qty"]),
+            ("manual", "Added manually — not on the vendor's invoice", manual, ["product", "batch", "qty", "reason", "by"], ["Product", "Batch", "Qty", "Reason", "Added by"]),
         ],
     }
 
@@ -95,7 +101,8 @@ def filter_sections(report: dict, keys: list[str] | None) -> dict:
     """Keeps only the sections the admin ticked in the popup (None = all)."""
     if keys is None:
         return report
-    return {**report, "sections": [sec for sec in report["sections"] if sec[0] in keys]}
+    # "manual" is information about the invoice itself, so it always stays in.
+    return {**report, "sections": [sec for sec in report["sections"] if sec[0] in keys or sec[0] == "manual"]}
 
 
 def render_pdf(report: dict) -> bytes:
@@ -111,7 +118,7 @@ def render_pdf(report: dict) -> bytes:
     cell.leading = 10
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
-    total = sum(len(rows) for key, name, rows, _, _ in report["sections"] if key != "expiring")
+    total = sum(len(rows) for key, name, rows, _, _ in report["sections"] if key not in ("expiring", "manual"))
     story = []
     logo_path = Path(__file__).resolve().parent.parent / "assets" / "healthycian_logo_wide.png"
     if logo_path.exists():
@@ -127,6 +134,8 @@ def render_pdf(report: dict) -> bytes:
         Spacer(1, 6 * mm),
     ]
     for _key, name, rows, keys, headers in report["sections"]:
+        if _key == "manual" and not rows:
+            continue
         story.append(Paragraph(f"{name} ({len(rows)})", styles["Heading3"]))
         if not rows:
             story.append(Paragraph("None.", styles["Normal"]))
