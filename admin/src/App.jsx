@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 
@@ -44,10 +44,23 @@ import Settings from "./pages/Settings";
 import StockVerification from "./pages/StockVerification";
 import StripScan from "./pages/StripScan";
 
+// In the stock-only build, pages of the full pharmacy admin are hidden from
+// the menu — this also stops them being opened by typing the URL.
+const STOCK_ONLY_PATHS = ["/", "/login", "/stock-verification", "/medicines", "/grns", "/current-stock", "/batches", "/adjustments", "/stock-transfer", "/stock-reports", "/vendors", "/vendor-ledger", "/users", "/settings"];
+function StockOnlyGuard({ children }) {
+  const { pathname } = useLocation();
+  if (import.meta.env.VITE_STOCK_ONLY === "true") {
+    const ok = STOCK_ONLY_PATHS.some((p) => pathname === p || (p !== "/" && pathname.startsWith(p + "/")));
+    if (!ok) return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
 export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.PROD ? '/admin' : '/'}>
       <AuthProvider>
+        <StockOnlyGuard>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
@@ -85,6 +98,7 @@ export default function App() {
           <Route path="/stock-verification" element={<ProtectedRoute><StockVerification /></ProtectedRoute>} />
           <Route path="/stock-verification/scan/:sessionId" element={<ProtectedRoute><StripScan /></ProtectedRoute>} />
         </Routes>
+        </StockOnlyGuard>
       </AuthProvider>
     </BrowserRouter>
   );
