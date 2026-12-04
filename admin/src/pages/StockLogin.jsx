@@ -9,11 +9,11 @@ import Logo from "../components/Logo";
 const HERO = `${import.meta.env.BASE_URL}stock-login-bg.jpg`;
 
 const FEATURES = [
-  { icon: RefreshCw, label: "Real-Time\nTracking", tint: "#E3F6EC", color: "#2E9E6B" },
-  { icon: ShieldCheck, label: "Secure &\nCompliant", tint: "#E4F1FB", color: "#2B7FC9" },
-  { icon: ScanLine, label: "Accurate\nStock Audits", tint: "#EFE8FA", color: "#7B55C9" },
-  { icon: BellRing, label: "Low Stock\nAlerts", tint: "#E0F5F7", color: "#1C9AB0" },
-  { icon: Heart, label: "Uninterrupted\nCare", tint: "#FDF0DD", color: "#E39A2D" },
+  { icon: RefreshCw, label: "Real-Time\nTracking", tint: "#DEE9DA", color: "#2F6B52" },
+  { icon: ShieldCheck, label: "Secure &\nCompliant", tint: "#CFD9E0", color: "#476A85" },
+  { icon: ScanLine, label: "Accurate\nStock Audits", tint: "#F5D3C4", color: "#C95B3B" },
+  { icon: BellRing, label: "Low Stock\nAlerts", tint: "#E4E4C9", color: "#6B6B35" },
+  { icon: Heart, label: "Uninterrupted\nCare", tint: "#F2DDAA", color: "#A8741A" },
 ];
 
 export default function StockLogin() {
@@ -40,12 +40,12 @@ export default function StockLogin() {
   }
 
   const fieldCls =
-    "w-full rounded-xl bg-[#F1F6FA] border border-transparent focus:border-teal focus:bg-white outline-none pl-10 pr-10 py-3 text-sm text-ink placeholder:text-ink-soft/70 transition-colors";
+    "w-full rounded-xl bg-[#F4EADC] border border-transparent focus:border-teal focus:bg-white outline-none pl-10 pr-10 py-3 text-sm text-ink placeholder:text-ink-soft/70 transition-colors";
 
   return (
     <div
       className="relative min-h-screen overflow-hidden"
-      style={{ background: "linear-gradient(135deg, #F3FBF9 0%, #E7F6F3 55%, #DDF1EF 100%)" }}
+      style={{ background: "linear-gradient(135deg, #F9F1E6 0%, #F2E6D5 55%, #DCE5D8 100%)" }}
     >
       {/* hero photo, faded into the page on its left edge */}
       <div
@@ -59,7 +59,7 @@ export default function StockLogin() {
 
       <div className="hidden lg:block absolute z-10 top-10 left-[27%]">
         <Logo size="lg" />
-        <div className="mt-1 h-px w-full" style={{ background: "#F0A53A", opacity: 0.6 }} />
+        <div className="mt-1 h-px w-full" style={{ background: "#E2704F", opacity: 0.6 }} />
       </div>
 
       <div className="relative z-10 min-h-screen flex flex-col">
@@ -68,7 +68,7 @@ export default function StockLogin() {
           <form
             onSubmit={handleSubmit}
             className="w-full max-w-[340px] bg-white rounded-3xl p-7"
-            style={{ boxShadow: "0 12px 40px rgba(2,166,148,0.14)" }}
+            style={{ boxShadow: "0 12px 40px rgba(47,107,82,0.16)" }}
           >
             <div className="mb-6">
               <Logo size="lg" />
@@ -114,7 +114,7 @@ export default function StockLogin() {
               type="submit"
               disabled={loading}
               className="w-full flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium text-white disabled:opacity-70"
-              style={{ background: "linear-gradient(90deg, #2BB48C 0%, #1AA6BE 100%)", boxShadow: "0 8px 20px rgba(26,166,190,0.30)" }}
+              style={{ background: "linear-gradient(90deg, #2F6B52 0%, #3F8566 100%)", boxShadow: "0 8px 20px rgba(47,107,82,0.30)" }}
             >
               {loading ? "Signing in…" : <>Sign In <ArrowRight size={16} /></>}
             </button>
@@ -122,11 +122,11 @@ export default function StockLogin() {
 
           {/* headline */}
           <div className="max-w-xl lg:ml-6 text-center lg:text-left">
-            <h2 className="font-display font-bold text-4xl sm:text-5xl leading-tight" style={{ color: "#12234A" }}>
-              Smarter <span style={{ color: "#2A9D5F" }}>Stock &amp; Inventory Management</span> for a Healthier Tomorrow
+            <h2 className="font-display font-bold text-4xl sm:text-5xl leading-tight" style={{ color: "#2B2622" }}>
+              Smarter <span style={{ color: "#2F6B52" }}>Stock &amp; Inventory Management</span> for a Healthier Tomorrow
             </h2>
-            <p className="mt-4 text-lg" style={{ color: "#12234A" }}>Streamlined. Precise. Connected.</p>
-            <div className="mt-2 h-0.5 w-40 rounded-full mx-auto lg:mx-0" style={{ background: "#2A9D5F" }} />
+            <p className="mt-4 text-lg" style={{ color: "#2B2622" }}>Streamlined. Precise. Connected.</p>
+            <div className="mt-2 h-0.5 w-40 rounded-full mx-auto lg:mx-0" style={{ background: "#E2704F" }} />
           </div>
         </div>
 
@@ -134,7 +134,7 @@ export default function StockLogin() {
         <div className="px-6 sm:px-10 lg:px-14 pb-6">
           <div
             className="mx-auto lg:mx-0 lg:ml-[27%] max-w-4xl bg-white/95 rounded-2xl px-4 py-4 grid grid-cols-2 sm:grid-cols-5 gap-4"
-            style={{ boxShadow: "0 8px 30px rgba(20,32,31,0.08)" }}
+            style={{ boxShadow: "0 8px 30px rgba(43,38,34,0.08)" }}
           >
             {FEATURES.map(({ icon: Icon, label, tint, color }) => (
               <div key={label} className="flex flex-col items-center text-center">

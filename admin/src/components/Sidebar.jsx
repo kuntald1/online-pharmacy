@@ -133,7 +133,7 @@ export default function Sidebar() {
   const { user, logout } = useAuth();
 
   return (
-    <aside className="w-64 shrink-0 bg-white border-r border-border flex flex-col h-screen sticky top-0">
+    <aside className="w-64 shrink-0 bg-sidebar border-r border-border flex flex-col h-screen sticky top-0">
       <div
         className="px-6 h-[106px] flex flex-col items-start justify-center gap-1.5"
         style={{ background: "linear-gradient(135deg, #1FAFE8 0%, #02A694 100%)" }}

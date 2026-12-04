@@ -45,3 +45,11 @@ body {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+
+/* ---- stock-only build: warm cream / sage / coral theme ---- */
+html.stock-theme body { background: #F7EEE2; color: #2B2622; }
+html.stock-theme :focus-visible { outline-color: #E2704F; }
+html.stock-theme .cross-mark::before { color: #E2704F; }
+html.stock-theme .bg-white { background-color: #FDF8F1; }
+html.stock-theme ::-webkit-scrollbar-thumb { background: #DCCDB8; }

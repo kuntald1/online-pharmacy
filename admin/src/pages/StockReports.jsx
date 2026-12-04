@@ -4,7 +4,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import Layout from "../components/Layout";
 import { api } from "../api/client";
 
-const BLUE = "#257de0";
+const BLUE = "#E2704F"; // coral, matches the stock theme
 const STATUS = {
   ok: { label: "Good (> 90 days)", color: "#008a17" },
   expiring: { label: "Expiring ≤ 90 days", color: "#f2a600" },
@@ -42,7 +42,7 @@ function ColumnCard({ data }) {
       <div style={{ height: 260 }}>
         <ResponsiveContainer>
           <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
-            <CartesianGrid vertical={false} stroke="#e5e5e5" />
+            <CartesianGrid vertical={false} stroke="#E6D9C6" />
             <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#666" }} interval={0} angle={-25} textAnchor="end" height={60} tickLine={false} axisLine={{ stroke: "#ccc" }} />
             <YAxis tick={{ fontSize: 11, fill: "#666" }} tickLine={false} axisLine={false} width={44} />
             <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} formatter={(v) => [num(v), "Units on hand"]} labelFormatter={(_, p) => p?.[0]?.payload?.full} />
@@ -68,7 +68,7 @@ function BulletCard({ data, ratio }) {
             <div key={m.medicine} className="flex items-center gap-3" title={`${m.medicine}: ${num(m.sellable)} sellable of ${num(m.received)} received`}>
               <span className="w-32 shrink-0 text-xs text-ink truncate">{m.medicine}</span>
               <div className="relative flex-1 h-5">
-                <div className="absolute inset-y-0 left-0 rounded-sm bg-gray-200" style={{ width: `${(m.received / max) * 100}%` }} />
+                <div className="absolute inset-y-0 left-0 rounded-sm bg-[#E8DCC8]" style={{ width: `${(m.received / max) * 100}%` }} />
                 <div className="absolute left-0 rounded-sm" style={{ top: 6, height: 8, width: `${(m.sellable / max) * 100}%`, background: low ? "#ec4647" : BLUE }} />
                 <div className="absolute w-0.5 bg-ink" style={{ top: 1, bottom: 1, left: `${((m.received * ratio) / max) * 100}%` }} />
               </div>
