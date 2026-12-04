@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail, FileSpreadsheet, Plus, Flag } from "lucide-react";
+import { ArrowLeft, Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail, FileSpreadsheet, Plus, Flag } from "lucide-react";
 import Layout from "../components/Layout";
 import Button from "../components/Button";
 import { api } from "../api/client";
@@ -963,8 +963,8 @@ export default function StockVerification() {
       subtitle="Upload a wholesaler invoice — strip scanning and verification happens in the mobile app"
     >
       {!invoice && (
-        <div className="space-y-6 max-w-xl">
-          <div className="bg-white rounded-xl border border-border p-8">
+        <div className="grid gap-6 lg:grid-cols-[340px_1fr] items-start">
+          <div className="bg-white rounded-xl border border-border p-6 lg:sticky lg:top-[130px]">
             <label className="flex flex-col items-center justify-center gap-3 border-2 border-dashed border-border rounded-lg py-12 cursor-pointer hover:border-teal transition-colors">
               {uploading ? <Loader2 size={28} className="animate-spin text-teal" /> : <Upload size={28} className="text-ink-soft" />}
               <div className="text-center">
@@ -1043,6 +1043,12 @@ export default function StockVerification() {
 
       {invoice && (
         <div className="space-y-4">
+          <button
+            onClick={() => setInvoice(null)}
+            className="flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink"
+          >
+            <ArrowLeft size={16} /> Back to invoices
+          </button>
           <div className="bg-white rounded-xl border border-border p-5 flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-sm font-medium text-ink flex items-center gap-2">
