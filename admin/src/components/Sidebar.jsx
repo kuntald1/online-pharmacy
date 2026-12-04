@@ -136,10 +136,10 @@ export default function Sidebar() {
     <aside className="w-64 shrink-0 bg-sidebar border-r border-border flex flex-col h-screen sticky top-0">
       <div
         className="px-6 h-[106px] flex flex-col items-start justify-center gap-1.5"
-        style={{ background: import.meta.env.VITE_STOCK_ONLY === "true" ? "#C9D6C5" : "linear-gradient(135deg, #1FAFE8 0%, #02A694 100%)" }}
+        style={{ background: import.meta.env.VITE_STOCK_ONLY === "true" ? "#2F6B52" : "linear-gradient(135deg, #1FAFE8 0%, #02A694 100%)" }}
       >
         <Logo size="md" chip />
-        <p className={`text-xs ${import.meta.env.VITE_STOCK_ONLY === "true" ? "text-ink-soft" : "text-white/80"}`}>Admin console</p>
+        <p className="text-xs text-white/80">Admin console</p>
       </div>
 
       <nav className="flex-1 overflow-y-auto py-4">
