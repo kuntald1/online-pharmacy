@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response
 from pydantic import BaseModel
@@ -163,7 +163,36 @@ def stock_dashboard(
 
     strips = db.query(func.count(StripScanRecord.id)).scalar() or 0
     total_value = sum(float(i.total_amount) for i in invoices if i.total_amount is not None)
+
+    # Activity for the charts, in Indian time (stored timestamps are UTC).
+    ist = timedelta(hours=5, minutes=30)
+    now_ist = datetime.utcnow() + ist
+    this_monday = (now_ist - timedelta(days=now_ist.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    first_monday = this_monday - timedelta(weeks=8)
+    weekly = [{"week_start": (first_monday + timedelta(weeks=i)).date().isoformat(), "invoices": 0, "strips": 0} for i in range(9)]
+
+    def _week_idx(dt):
+        i = int(((dt + ist) - first_monday).days // 7)
+        return i if 0 <= i < 9 else None
+
+    for (created,) in db.query(Invoice.created_at).filter(Invoice.created_at >= first_monday - ist).all():
+        i = _week_idx(created)
+        if i is not None:
+            weekly[i]["invoices"] += 1
+    by_hour = [0] * 24
+    hour_cutoff = datetime.utcnow() - timedelta(days=30)
+    for (scanned,) in db.query(StripScanRecord.scanned_at).filter(StripScanRecord.scanned_at >= first_monday - ist).all():
+        i = _week_idx(scanned)
+        if i is not None:
+            weekly[i]["strips"] += 1
+        if scanned >= hour_cutoff:
+            by_hour[(scanned + ist).hour] += 1
+    peak_hour = max(range(24), key=lambda h: by_hour[h]) if any(by_hour) else None
+
     return {
+        "weekly": weekly,
+        "by_hour": by_hour,
+        "peak_hour": peak_hour,
         "invoice_count": len(invoices),
         "invoice_value": total_value,
         "not_started": len(invoices) - in_progress - completed,
