@@ -21,9 +21,12 @@ async function request(path, { method = "GET", body, headers = {} } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
 
-  if (res.status === 401) {
+  // A wrong password on the login form is also a 401 — show the server's
+  // message there instead of bouncing the page.
+  if (res.status === 401 && path !== "/api/auth/login") {
     setToken(null);
-    window.location.href = "/login";
+    // BASE_URL is "/admin/" in production, so this stays inside the admin app.
+    window.location.href = `${import.meta.env.BASE_URL}login`;
     throw new Error("Session expired");
   }
 
