@@ -4,6 +4,19 @@ import SimpleModal from "./SimpleModal";
 import { inputClass } from "./Field";
 import { api } from "../api/client";
 
+// Two medicines can share a name, so the dropdown also shows the strength,
+// the maker and the batch numbers already in stock under that medicine.
+function medicineLabel(m) {
+  const parts = [m.name];
+  if (m.strength) parts.push(m.strength);
+  if (m.manufacturer) parts.push(m.manufacturer);
+  const label = parts.join(" · ");
+  const batches = m.batch_nos || [];
+  if (!batches.length) return `${label} — no batches yet`;
+  const shown = batches.slice(0, 3).join(", ");
+  return `${label} — ${shown}${batches.length > 3 ? ` +${batches.length - 3} more` : ""}`;
+}
+
 // Merge scanned quantities of one invoice into stock, creating a GRN.
 export default function MergeToStockModal({ invoiceId, onClose, onDone }) {
   const [data, setData] = useState(null);
@@ -133,7 +146,7 @@ export default function MergeToStockModal({ invoiceId, onClose, onDone }) {
                           >
                             <option value="">Select medicine from Medicine Master…</option>
                             {data.medicines.map((m) => (
-                              <option key={m.id} value={m.id}>{m.name}{m.strength ? ` ${m.strength}` : ""}</option>
+                              <option key={m.id} value={m.id}>{medicineLabel(m)}</option>
                             ))}
                           </select>
                           <label className="flex items-center gap-1 text-xs text-ink whitespace-nowrap">

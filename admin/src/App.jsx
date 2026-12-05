@@ -13,6 +13,9 @@ import Grns from "./pages/Grns";
 import VendorLedger from "./pages/VendorLedger";
 import StockTransfer from "./pages/StockTransfer";
 import StockReports from "./pages/StockReports";
+import Racks from "./pages/Racks";
+import ReorderLevel from "./pages/ReorderLevel";
+import PublicReorder from "./pages/PublicReorder";
 import Vendors from "./pages/Vendors";
 import Adjustments from "./pages/Adjustments";
 import StockDashboard from "./pages/StockDashboard";
@@ -46,7 +49,7 @@ import StripScan from "./pages/StripScan";
 
 // In the stock-only build, pages of the full pharmacy admin are hidden from
 // the menu — this also stops them being opened by typing the URL.
-const STOCK_ONLY_PATHS = ["/", "/login", "/stock-verification", "/medicines", "/grns", "/current-stock", "/batches", "/adjustments", "/stock-transfer", "/stock-reports", "/vendors", "/vendor-ledger", "/users", "/settings"];
+const STOCK_ONLY_PATHS = ["/", "/login", "/stock-verification", "/medicines", "/grns", "/current-stock", "/batches", "/adjustments", "/stock-transfer", "/stock-reports", "/reorder", "/racks", "/vendors", "/vendor-ledger", "/users", "/settings"];
 function StockOnlyGuard({ children }) {
   const { pathname } = useLocation();
   if (import.meta.env.VITE_STOCK_ONLY === "true") {
@@ -91,6 +94,9 @@ export default function App() {
           <Route path="/vendor-ledger" element={<ProtectedRoute><VendorLedger /></ProtectedRoute>} />
           <Route path="/stock-transfer" element={<ProtectedRoute><StockTransfer /></ProtectedRoute>} />
           <Route path="/stock-reports" element={<ProtectedRoute><StockReports /></ProtectedRoute>} />
+          <Route path="/reorder/:token" element={<PublicReorder />} />
+          <Route path="/reorder" element={<ProtectedRoute><ReorderLevel /></ProtectedRoute>} />
+          <Route path="/racks" element={<ProtectedRoute><Racks /></ProtectedRoute>} />
           <Route path="/vendors" element={<ProtectedRoute><Vendors /></ProtectedRoute>} />
           <Route path="/batches" element={<ProtectedRoute><Batches /></ProtectedRoute>} />
           <Route path="/users" element={<ProtectedRoute><Users /></ProtectedRoute>} />

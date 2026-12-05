@@ -6,6 +6,7 @@ import Button from "../components/Button";
 import SimpleModal from "../components/SimpleModal";
 import { Field, inputClass } from "../components/Field";
 import { api } from "../api/client";
+import ConfirmModal from "../components/ConfirmModal";
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const BADGE = {
@@ -42,7 +43,7 @@ const fmtMonthYear = (d) => (d ? new Date(d).toLocaleDateString("en-IN", { month
 
 const num = (v) => (v === "" || v == null ? null : Number(v));
 
-function BatchModal({ batch, medicines, vendors, onVendorAdded, onClose, onSaved }) {
+function BatchModal({ batch, medicines, vendors, racks, onVendorAdded, onClose, onSaved }) {
   const [addingVendor, setAddingVendor] = useState(false);
   const [f, setF] = useState({
     medicine_id: batch?.medicine_id ?? "",
@@ -134,7 +135,13 @@ function BatchModal({ batch, medicines, vendors, onVendorAdded, onClose, onSaved
           </Field>
           <Field label="Purchase rate (₹)"><input type="number" min="0" step="0.01" className={inputClass} value={f.purchase_rate} onChange={set("purchase_rate")} /></Field>
           <Field label="MRP (₹)"><input type="number" min="0" step="0.01" className={inputClass} value={f.mrp} onChange={set("mrp")} /></Field>
-          <Field label="Location / rack"><input className={inputClass} value={f.location} onChange={set("location")} /></Field>
+          <Field label="Location / rack">
+            <select className={inputClass} value={f.location} onChange={set("location")}>
+              <option value="">Not set</option>
+              {racks.map((r) => <option key={r.id} value={r.name}>{r.name}{r.description ? ` — ${r.description}` : ""}</option>)}
+              {f.location && !racks.some((r) => r.name === f.location) && <option value={f.location}>{f.location} (not in Rack Master)</option>}
+            </select>
+          </Field>
         </div>
         {err && <p className="text-sm text-red mb-3">{err}</p>}
         <div className="flex justify-end gap-2">
@@ -191,6 +198,7 @@ export default function Batches() {
   const [rows, setRows] = useState([]);
   const [medicines, setMedicines] = useState([]);
   const [vendors, setVendors] = useState([]);
+  const [racks, setRacks] = useState([]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
@@ -212,6 +220,7 @@ export default function Batches() {
   useEffect(() => {
     api.get("/api/stock-mgmt/medicines").then(setMedicines).catch(() => {});
     api.get("/api/stock-mgmt/vendors").then(setVendors).catch(() => {});
+    api.get("/api/stock-mgmt/racks").then((rs) => setRacks(rs.filter((r) => r.is_active))).catch(() => {});
   }, []);
 
   async function doDelete(b) {
@@ -221,8 +230,7 @@ export default function Batches() {
       setConfirm(null);
       load();
     } catch (ex) {
-      setConfirm(null);
-      setErr(ex.message || "Failed");
+      throw new Error(ex.message || "Failed");
     }
   }
 
@@ -268,15 +276,17 @@ export default function Batches() {
       {err && <p className="text-sm text-red mb-3">{err}</p>}
       {loading ? <p className="text-ink-soft text-sm">Loading…</p> : <DataTable columns={columns} rows={rows} emptyMessage="No batches yet." />}
 
-      {modal && <BatchModal batch={modal.batch} medicines={medicines} vendors={vendors} onVendorAdded={(v) => setVendors((cur) => [...cur, v])} onClose={() => setModal(null)} onSaved={load} />}
+      {modal && <BatchModal batch={modal.batch} medicines={medicines} vendors={vendors} racks={racks} onVendorAdded={(v) => setVendors((cur) => [...cur, v])} onClose={() => setModal(null)} onSaved={load} />}
       {confirm && (
-        <SimpleModal title="Delete batch?" onClose={() => setConfirm(null)}>
-          <p className="text-sm text-ink-soft mb-5">Batch {confirm.batch_no} of “{confirm.medicine_name}” ({confirm.current_qty} in stock) will be removed. This cannot be undone.</p>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button variant="danger" onClick={() => doDelete(confirm)}>Delete</Button>
-          </div>
-        </SimpleModal>
+        <ConfirmModal
+          dialog={{
+            title: "Delete batch?",
+            message: `Batch ${confirm.batch_no} of “${confirm.medicine_name}” (${confirm.current_qty} in stock) will be removed. This cannot be undone.`,
+            confirmLabel: "Delete",
+            onConfirm: () => doDelete(confirm),
+          }}
+          onClose={() => setConfirm(null)}
+        />
       )}
     </Layout>
   );

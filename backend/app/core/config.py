@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""
 
+    # Where the admin panel is reachable from outside — used to build the
+    # no-login reorder link inside alert emails.
+    APP_PUBLIC_URL: str = "https://stock.healthycianlab.com"
+
     ENV: str = "development"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
 

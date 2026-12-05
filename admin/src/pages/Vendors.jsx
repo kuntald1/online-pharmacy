@@ -6,6 +6,7 @@ import Button from "../components/Button";
 import SimpleModal from "../components/SimpleModal";
 import { Field, inputClass } from "../components/Field";
 import { api } from "../api/client";
+import ConfirmModal from "../components/ConfirmModal";
 
 const EMPTY = { name: "", contact_person: "", phone: "", email: "", gstin: "", address: "", is_active: true };
 
@@ -78,8 +79,7 @@ export default function Vendors() {
       setConfirm(null);
       load();
     } catch (ex) {
-      setConfirm(null);
-      setErr(ex.message || "Failed");
+      throw new Error(ex.message || "Failed");
     }
   }
 
@@ -125,13 +125,15 @@ export default function Vendors() {
 
       {modal && <VendorModal vendor={modal.vendor} onClose={() => setModal(null)} onSaved={load} />}
       {confirm && (
-        <SimpleModal title="Delete vendor?" onClose={() => setConfirm(null)}>
-          <p className="text-sm text-ink-soft mb-5">“{confirm.name}” will be removed from the vendor master. This cannot be undone.</p>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button variant="danger" onClick={() => doDelete(confirm)}>Delete</Button>
-          </div>
-        </SimpleModal>
+        <ConfirmModal
+          dialog={{
+            title: "Delete vendor?",
+            message: `“${confirm.name}” will be removed from the vendor master. This cannot be undone.`,
+            confirmLabel: "Delete",
+            onConfirm: () => doDelete(confirm),
+          }}
+          onClose={() => setConfirm(null)}
+        />
       )}
     </Layout>
   );

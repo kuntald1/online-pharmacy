@@ -22,6 +22,10 @@ class Medicine(Base):
     manufacturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
     unit: Mapped[str | None] = mapped_column(String(30), nullable=True)  # Strip, Box, Bottle, Piece
     hsn_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Reorder level: buy more once sellable stock falls to this number.
+    # 0 means this medicine is not watched.
+    reorder_level: Mapped[int] = mapped_column(Integer, default=0)
+    reorder_qty: Mapped[int] = mapped_column(Integer, default=0)  # suggested order quantity
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
@@ -92,3 +96,16 @@ class StockAdjustment(Base):
 
     batch: Mapped["StockBatch"] = relationship()
     approved_by: Mapped["User"] = relationship()
+
+
+class Rack(Base):
+    """Rack Master — the places stock can sit (rack, shelf, cold room).
+    StockBatch.location holds the rack's name, so older free-typed
+    locations keep working."""
+    __tablename__ = "racks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    description: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

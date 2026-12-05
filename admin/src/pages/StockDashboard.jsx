@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ReorderPie, { ROL_STATUS } from "../components/ReorderPie";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { Link } from "react-router-dom";
 import Layout from "../components/Layout";
@@ -111,6 +112,44 @@ function HourChart({ byHour, peak }) {
   );
 }
 
+
+// Reorder level, as a donut you can drill into: click a slice and the
+// medicines behind it are listed underneath.
+function ReorderPanel() {
+  const [d, setD] = useState(null);
+  const [slice, setSlice] = useState(null);
+
+  useEffect(() => { api.get("/api/stock-mgmt/reorder").then(setD).catch(() => {}); }, []);
+  if (!d) return null;
+
+  const label = ROL_STATUS.find((s) => s.key === slice);
+  const rows = slice ? d.rows.filter((r) => r.status === slice) : [];
+
+  return (
+    <Panel
+      title="Reorder level (ROL)"
+      note={d.needs_action ? `${d.needs_action} medicine(s) need buying` : "Nothing below the line"}
+      right={<Link to="/reorder" className="text-xs text-teal font-medium">Open ROL →</Link>}
+    >
+      <ReorderPie counts={d.counts} selected={slice} onSelect={setSlice} size={200} />
+      {slice && (
+        <div className="mt-4 border-t border-border pt-3">
+          <p className="text-xs font-semibold text-ink mb-2">{label.label} · {rows.length}</p>
+          <ul className="space-y-1 max-h-44 overflow-y-auto">
+            {rows.map((r) => (
+              <li key={r.medicine_id} className="flex items-center justify-between text-sm">
+                <span className="text-ink">{r.name}{r.strength ? ` ${r.strength}` : ""}</span>
+                <span className="text-xs text-ink-soft">{r.sellable} in stock · level {r.reorder_level}</span>
+              </li>
+            ))}
+            {rows.length === 0 && <li className="text-sm text-ink-soft">None.</li>}
+          </ul>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export default function StockDashboard() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
@@ -138,6 +177,8 @@ export default function StockDashboard() {
             <div className="lg:col-span-3"><WeeklyChart weekly={d.weekly || []} /></div>
             <div className="lg:col-span-2"><HourChart byHour={d.by_hour || Array(24).fill(0)} peak={d.peak_hour} /></div>
           </div>
+
+          <div className="mb-6"><ReorderPanel /></div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             <StatCard label="Invoices with discrepancy" value={d.with_issues} hint="Short, excess, missing or unexpected" accent={d.with_issues ? "red" : "teal"} />

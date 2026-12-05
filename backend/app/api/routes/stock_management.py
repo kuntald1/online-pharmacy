@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.models.user import User
-from app.models.stock_management import Medicine, StockBatch, Vendor, StockAdjustment
+from app.models.stock_management import Medicine, StockBatch, Vendor, StockAdjustment, Rack
 from app.api.deps import require_admin
 
 router = APIRouter(prefix="/api/stock-mgmt", tags=["stock-management"])
@@ -44,6 +44,8 @@ class MedicineIn(BaseModel):
     manufacturer: str | None = None
     unit: str | None = None
     hsn_code: str | None = None
+    reorder_level: int = 0
+    reorder_qty: int = 0
     is_active: bool = True
 
 
@@ -57,6 +59,8 @@ class MedicineUpdate(BaseModel):
     manufacturer: str | None = None
     unit: str | None = None
     hsn_code: str | None = None
+    reorder_level: int | None = None
+    reorder_qty: int | None = None
     is_active: bool | None = None
 
 
@@ -71,6 +75,8 @@ class MedicineOut(BaseModel):
     manufacturer: str | None = None
     unit: str | None = None
     hsn_code: str | None = None
+    reorder_level: int = 0
+    reorder_qty: int = 0
     is_active: bool
     batch_count: int = 0
 
@@ -579,3 +585,112 @@ def create_adjustment(payload: AdjustmentIn, db: Session = Depends(get_db), admi
     db.commit()
     db.refresh(adj)
     return _adjustment_out(adj)
+
+
+# ------------------------------------------------------------------- racks
+class RackIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+    is_active: bool = True
+
+
+class RackUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    is_active: bool | None = None
+
+
+class RackOut(BaseModel):
+    id: int
+    name: str
+    description: str | None = None
+    is_active: bool
+    batch_count: int = 0
+    unit_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+def _rack_exists(db: Session, name: str, exclude_id: int | None = None) -> bool:
+    q = db.query(Rack).filter(func.lower(Rack.name) == name.lower())
+    if exclude_id:
+        q = q.filter(Rack.id != exclude_id)
+    return db.query(q.exists()).scalar()
+
+
+def _rack_usage(db: Session) -> dict[str, tuple[int, int]]:
+    """Batches and units sitting in each location name (lower-cased)."""
+    rows = (
+        db.query(StockBatch.location, func.count(StockBatch.id), func.coalesce(func.sum(StockBatch.current_qty), 0))
+        .group_by(StockBatch.location).all()
+    )
+    return {(loc or "").strip().lower(): (int(n), int(q)) for loc, n, q in rows if loc}
+
+
+@router.get("/racks", response_model=list[RackOut])
+def list_racks(q: str | None = None, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    query = db.query(Rack)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.filter(Rack.name.ilike(like) | Rack.description.ilike(like))
+    usage = _rack_usage(db)
+    out = []
+    for r in query.order_by(Rack.name).all():
+        item = RackOut.model_validate(r)
+        item.batch_count, item.unit_count = usage.get(r.name.strip().lower(), (0, 0))
+        out.append(item)
+    return out
+
+
+@router.post("/racks", response_model=RackOut)
+def create_rack(payload: RackIn, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    name = payload.name.strip()
+    if _rack_exists(db, name):
+        raise HTTPException(status_code=400, detail="A rack with this name already exists")
+    r = Rack(name=name, description=_clean(payload.description), is_active=payload.is_active)
+    db.add(r)
+    db.commit()
+    db.refresh(r)
+    return RackOut.model_validate(r)
+
+
+@router.patch("/racks/{rack_id}", response_model=RackOut)
+def update_rack(rack_id: int, payload: RackUpdate, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    r = db.get(Rack, rack_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Rack not found")
+    changes = payload.model_dump(exclude_unset=True)
+    old_name = r.name
+    if changes.get("name"):
+        new_name = changes["name"].strip()
+        if _rack_exists(db, new_name, exclude_id=r.id):
+            raise HTTPException(status_code=400, detail="A rack with this name already exists")
+        r.name = new_name
+    if "description" in changes:
+        r.description = _clean(changes["description"])
+    if "is_active" in changes:
+        r.is_active = changes["is_active"]
+    # Batches keep a copy of the name, so move them with the rack.
+    if r.name != old_name:
+        db.query(StockBatch).filter(func.lower(StockBatch.location) == old_name.strip().lower()).update(
+            {"location": r.name}, synchronize_session=False
+        )
+    db.commit()
+    db.refresh(r)
+    out = RackOut.model_validate(r)
+    out.batch_count, out.unit_count = _rack_usage(db).get(r.name.strip().lower(), (0, 0))
+    return out
+
+
+@router.delete("/racks/{rack_id}")
+def delete_rack(rack_id: int, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    r = db.get(Rack, rack_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Rack not found")
+    batches, _units = _rack_usage(db).get(r.name.strip().lower(), (0, 0))
+    if batches:
+        raise HTTPException(status_code=400, detail=f"{batches} batch(es) are still in this rack. Move them first, or mark the rack inactive.")
+    db.delete(r)
+    db.commit()
+    return {"status": "deleted"}

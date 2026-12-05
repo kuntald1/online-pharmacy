@@ -3,7 +3,7 @@ import { useState } from "react";
 import {
   LayoutDashboard, Package, FolderTree, Tags, Image as ImageIcon,
   ClipboardList, ShieldCheck, Send, ChevronRight, LogOut,
-  Users, Boxes, Ticket, Megaphone, BarChart3, FileText, Settings as SettingsIcon, Star, Stethoscope, MapPin, RotateCcw, ScanLine, Pill, Layers, Truck, PackageCheck, ArrowLeftRight, PieChart as PieChartIcon, BookOpen, SlidersHorizontal,
+  Users, Boxes, Ticket, Megaphone, BarChart3, FileText, Settings as SettingsIcon, Star, Stethoscope, MapPin, RotateCcw, ScanLine, Pill, Layers, Truck, PackageCheck, ArrowLeftRight, Warehouse, AlertTriangle, PieChart as PieChartIcon, BookOpen, SlidersHorizontal,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import Logo from "./Logo";
@@ -36,7 +36,9 @@ const NAV_SECTIONS = [
       { to: "/batches", label: "Batches", icon: Layers, stockOnly: true },
       { to: "/adjustments", label: "Stock Adjustment", icon: SlidersHorizontal, stockOnly: true },
       { to: "/stock-transfer", label: "Stock Transfer", icon: ArrowLeftRight, stockOnly: true },
+      { to: "/reorder", label: "Reorder Level (ROL)", icon: AlertTriangle, stockOnly: true },
       { to: "/stock-reports", label: "Stock Reports", icon: PieChartIcon, stockOnly: true },
+      { to: "/racks", label: "Rack Master", icon: Warehouse, stockOnly: true },
       { to: "/vendors", label: "Vendor Master", icon: Truck, stockOnly: true },
       { to: "/vendor-ledger", label: "Vendor Ledger", icon: BookOpen, stockOnly: true },
     ],
@@ -81,7 +83,7 @@ const NAV_SECTIONS = [
 // Set VITE_STOCK_ONLY=true at build time (stock.healthycianlab.com) to show
 // only these links. The default build (flag unset) keeps the full menu.
 const STOCK_ONLY = import.meta.env.VITE_STOCK_ONLY === "true";
-const STOCK_ONLY_LINKS = ["/", "/stock-verification", "/medicines", "/grns", "/current-stock", "/batches", "/adjustments", "/stock-transfer", "/stock-reports", "/vendors", "/vendor-ledger", "/users", "/settings"];
+const STOCK_ONLY_LINKS = ["/", "/stock-verification", "/medicines", "/grns", "/current-stock", "/batches", "/adjustments", "/stock-transfer", "/stock-reports", "/reorder", "/racks", "/vendors", "/vendor-ledger", "/users", "/settings"];
 const VISIBLE_SECTIONS = STOCK_ONLY
   ? NAV_SECTIONS
       .map((section) => ({ ...section, items: section.items.filter((item) => STOCK_ONLY_LINKS.includes(item.to)) }))

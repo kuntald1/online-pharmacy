@@ -62,8 +62,17 @@ export default function StockTransfer() {
 
         <div className="bg-white rounded-card shadow-card p-4 h-fit">
           <p className="text-sm font-medium text-ink mb-3">{ids.length} batch{ids.length === 1 ? "" : "es"} selected</p>
-          <input className={inputClass} list="loc-list" placeholder="Move to (rack / room)" value={to} onChange={(e) => setTo(e.target.value)} />
-          <datalist id="loc-list">{locs.map((l) => <option key={l.location} value={l.location}>{l.batches} batches</option>)}</datalist>
+          <select className={inputClass} value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="">Move to…</option>
+            {locs.map((l) => (
+              <option key={l.location} value={l.location}>
+                {l.location}{l.description ? ` — ${l.description}` : ""}{l.in_master ? "" : " (not in Rack Master)"}
+              </option>
+            ))}
+          </select>
+          {locs.length === 0 && (
+            <p className="text-xs text-amber-700 mt-2">No racks yet — add them in Rack Master first.</p>
+          )}
           <input className={`${inputClass} mt-3`} placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
           {err && <p className="text-sm text-red mt-3">{err}</p>}
           {ok && <p className="text-sm text-green-700 mt-3">{ok}</p>}

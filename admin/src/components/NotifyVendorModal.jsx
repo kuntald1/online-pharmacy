@@ -3,6 +3,7 @@ import { Loader2, MessageCircle, Mail, CheckCircle2 } from "lucide-react";
 import SimpleModal from "./SimpleModal";
 import { inputClass } from "./Field";
 import { api } from "../api/client";
+import ConfirmModal from "./ConfirmModal";
 
 const inr = (n) => `${n < 0 ? "−" : "+"}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
@@ -14,6 +15,7 @@ export default function NotifyVendorModal({ invoiceId, onClose }) {
   const [err, setErr] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   function apply(d) {
     setData(d);
@@ -41,11 +43,16 @@ export default function NotifyVendorModal({ invoiceId, onClose }) {
       apply(await api.get(`/api/stock-mgmt/vendor-ledger/invoice/${invoiceId}`));
     } catch (e) { setErr(e.message); }
   }
-  async function delDraft(id) {
-    try {
-      await api.delete(`/api/stock-mgmt/vendor-ledger/entries/${id}`);
-      apply(await api.get(`/api/stock-mgmt/vendor-ledger/invoice/${invoiceId}`));
-    } catch (e) { setErr(e.message); }
+  function askDelDraft(entry) {
+    setConfirmDialog({
+      title: "Remove this draft entry?",
+      message: `“${entry.description || entry.type_label}” will not be recorded in the vendor's ledger.`,
+      confirmLabel: "Remove",
+      onConfirm: async () => {
+        await api.delete(`/api/stock-mgmt/vendor-ledger/entries/${entry.id}`);
+        apply(await api.get(`/api/stock-mgmt/vendor-ledger/invoice/${invoiceId}`));
+      },
+    });
   }
   async function sendEmail() {
     setBusy(true); setErr(""); setInfo("");
@@ -81,7 +88,7 @@ export default function NotifyVendorModal({ invoiceId, onClose }) {
                     <>
                       <input type="number" step="0.01" defaultValue={e.amount} className="w-28 rounded border border-border px-2 py-1 text-xs"
                         onBlur={(ev) => Number(ev.target.value) !== e.amount && patchDraft(e.id, ev.target.value)} />
-                      <button className="text-xs text-red" onClick={() => delDraft(e.id)}>Remove</button>
+                      <button className="text-xs text-red" onClick={() => askDelDraft(e)}>Remove</button>
                     </>
                   ) : (
                     <span className="text-xs font-medium text-ink">{inr(e.amount)}</span>
@@ -119,6 +126,7 @@ export default function NotifyVendorModal({ invoiceId, onClose }) {
         </div>
       )}
       {err && <p className="text-sm text-red mt-3">{err}</p>}
+      {confirmDialog && <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />}
       <div className="flex justify-end mt-5">
         <button onClick={onClose} className="px-4 py-2 rounded-lg border border-border text-sm">Close</button>
       </div>

@@ -6,10 +6,11 @@ import Button from "../components/Button";
 import SimpleModal from "../components/SimpleModal";
 import { Field, inputClass } from "../components/Field";
 import { api } from "../api/client";
+import ConfirmModal from "../components/ConfirmModal";
 
 const FORMS = ["Tablet", "Capsule", "Syrup", "Injection", "Ointment", "Drops", "Powder", "Other"];
 const UNITS = ["Strip", "Box", "Bottle", "Piece", "Vial", "Tube"];
-const EMPTY = { name: "", generic_name: "", brand_name: "", category: "", dosage_form: "Tablet", strength: "", manufacturer: "", unit: "Strip", hsn_code: "", is_active: true };
+const EMPTY = { name: "", generic_name: "", brand_name: "", category: "", dosage_form: "Tablet", strength: "", manufacturer: "", unit: "Strip", hsn_code: "", reorder_level: 0, reorder_qty: 0, is_active: true };
 
 function MedicineModal({ medicine, onClose, onSaved }) {
   const [f, setF] = useState(medicine ? { ...EMPTY, ...Object.fromEntries(Object.entries(medicine).map(([k, v]) => [k, v ?? ""])) } : EMPTY);
@@ -60,6 +61,12 @@ function MedicineModal({ medicine, onClose, onSaved }) {
             </select>
           </Field>
           <Field label="HSN code"><input className={inputClass} value={f.hsn_code} onChange={set("hsn_code")} /></Field>
+          <Field label="Reorder level (0 = don't watch)">
+            <input type="number" min="0" className={inputClass} value={f.reorder_level} onChange={set("reorder_level")} />
+          </Field>
+          <Field label="Suggested order qty">
+            <input type="number" min="0" className={inputClass} value={f.reorder_qty} onChange={set("reorder_qty")} placeholder="Left at 0, the shortfall is used" />
+          </Field>
           <label className="flex items-center gap-2 text-sm text-ink mt-6">
             <input type="checkbox" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> Active
           </label>
@@ -98,8 +105,7 @@ export default function Medicines() {
       setConfirm(null);
       load();
     } catch (ex) {
-      setConfirm(null);
-      setErr(ex.message || "Failed");
+      throw new Error(ex.message || "Failed");
     }
   }
 
@@ -115,6 +121,7 @@ export default function Medicines() {
     { key: "manufacturer", header: "Manufacturer", render: (r) => r.manufacturer || "—" },
     { key: "unit", header: "Unit", render: (r) => r.unit || "—" },
     { key: "hsn_code", header: "HSN", render: (r) => r.hsn_code || "—" },
+    { key: "reorder_level", header: "Reorder level", render: (r) => (r.reorder_level > 0 ? r.reorder_level : <span className="text-ink-soft">not watched</span>) },
     { key: "batch_count", header: "Batches" },
     { key: "is_active", header: "Status", render: (r) => (
       <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${r.is_active ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
@@ -147,13 +154,15 @@ export default function Medicines() {
 
       {modal && <MedicineModal medicine={modal.medicine} onClose={() => setModal(null)} onSaved={load} />}
       {confirm && (
-        <SimpleModal title="Delete medicine?" onClose={() => setConfirm(null)}>
-          <p className="text-sm text-ink-soft mb-5">“{confirm.name}” will be removed from the master. This cannot be undone.</p>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button variant="danger" onClick={() => doDelete(confirm)}>Delete</Button>
-          </div>
-        </SimpleModal>
+        <ConfirmModal
+          dialog={{
+            title: "Delete medicine?",
+            message: `“${confirm.name}” will be removed from the master. This cannot be undone.`,
+            confirmLabel: "Delete",
+            onConfirm: () => doDelete(confirm),
+          }}
+          onClose={() => setConfirm(null)}
+        />
       )}
     </Layout>
   );

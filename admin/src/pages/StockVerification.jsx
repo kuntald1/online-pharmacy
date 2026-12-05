@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import NotifyVendorModal from "../components/NotifyVendorModal";
 import MergeToStockModal from "../components/MergeToStockModal";
 import QuickVendorModal from "../components/QuickVendorModal";
+import ConfirmModal from "../components/ConfirmModal";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 // Vendor Master + "add row to invoice" are part of the stock-management build only.
@@ -212,12 +213,30 @@ function EditRowModal({ row, onSave, onCancel, hasSession }) {
   );
 }
 
+// Reasons a row can be missing from the printed invoice. "Other" asks for
+// the reason in words.
+// <input type="date"> gives "YYYY-MM-DD"; the invoice row keeps DD/MM/YYYY.
+function isoToDMY(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || "").trim();
+}
+
+const ADD_ROW_REASONS = [
+  "Vendor forgot to include this item in the invoice",
+  "Free / scheme goods, not billed",
+  "Replacement against an earlier short supply",
+  "Sample or promotional stock",
+  "Item delivered against a separate challan",
+  "Other",
+];
+
 function AddRowModal({ prefill, onSave, onCancel }) {
   const [f, setF] = useState({
     product_name: prefill.productName || "", batch_no: prefill.batchNo || "", exp_date: prefill.expDate || "",
     mfg_date: "", hsn_code: "", pack: "", pack_type: "strip", qty: String(prefill.qty || ""),
     mrp: "", rate: "", disc_percent: "", taxable_value: "", reason: "",
   });
+  const [reasonChoice, setReasonChoice] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -230,7 +249,7 @@ function AddRowModal({ prefill, onSave, onCancel }) {
     try {
       await onSave({
         product_name: f.product_name.trim(), batch_no: f.batch_no.trim(), exp_date: f.exp_date.trim(),
-        mfg_date: f.mfg_date.trim(), hsn_code: f.hsn_code.trim(), pack: f.pack.trim(), pack_type: f.pack_type,
+        mfg_date: isoToDMY(f.mfg_date), hsn_code: f.hsn_code.trim(), pack: f.pack.trim(), pack_type: f.pack_type,
         qty: Math.max(1, parseInt(f.qty, 10) || 1),
         mrp: numOrNull(f.mrp), rate: numOrNull(f.rate), disc_percent: numOrNull(f.disc_percent), taxable_value: numOrNull(f.taxable_value),
         reason: f.reason.trim(),
@@ -253,8 +272,11 @@ function AddRowModal({ prefill, onSave, onCancel }) {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div><label className="text-xs text-ink-soft block mb-1">Batch no. *</label><input className={input} value={f.batch_no} onChange={set("batch_no")} /></div>
-          <div><label className="text-xs text-ink-soft block mb-1">Exp date</label><input className={input} value={f.exp_date} onChange={set("exp_date")} placeholder="MM/YY" /></div>
-          <div><label className="text-xs text-ink-soft block mb-1">MFG date</label><input className={input} value={f.mfg_date} onChange={set("mfg_date")} placeholder="Jul 2025" /></div>
+          <div><label className="text-xs text-ink-soft block mb-1">Exp date</label><input className={input} value={f.exp_date} onChange={set("exp_date")} placeholder="MM/YYYY" /></div>
+          <div>
+            <label className="text-xs text-ink-soft block mb-1">MFG date (DD/MM/YYYY)</label>
+            <input type="date" className={input} value={f.mfg_date} onChange={set("mfg_date")} />
+          </div>
           <div><label className="text-xs text-ink-soft block mb-1">HSN / SAC</label><input className={input} value={f.hsn_code} onChange={set("hsn_code")} /></div>
         </div>
         <div className="grid grid-cols-3 gap-3">
@@ -275,7 +297,13 @@ function AddRowModal({ prefill, onSave, onCancel }) {
         </div>
         <div>
           <label className="text-xs text-ink-soft block mb-1">Reason *</label>
-          <textarea className={input} rows={2} maxLength={500} value={f.reason} onChange={set("reason")} placeholder="e.g. Vendor forgot to include this item in the invoice" />
+          <select className={input} value={reasonChoice} onChange={(e) => { setReasonChoice(e.target.value); setF((prev) => ({ ...prev, reason: e.target.value === "Other" ? "" : e.target.value })); }}>
+            <option value="">Select a reason…</option>
+            {ADD_ROW_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+          {reasonChoice === "Other" && (
+            <textarea className={`${input} mt-2`} rows={2} maxLength={500} value={f.reason} onChange={set("reason")} placeholder="Type the reason" autoFocus />
+          )}
         </div>
         {err && <p className="text-sm text-red">{err}</p>}
         <div className="flex items-center justify-end gap-3">
@@ -384,43 +412,19 @@ function RenameInvoiceModal({ inv, vendors, onVendorAdded, onSave, onCancel }) {
   );
 }
 
-// Our own confirmation box, used instead of the browser's confirm().
-function ConfirmModal({ dialog, onClose }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  async function run() {
-    setBusy(true); setErr("");
-    try {
-      await dialog.onConfirm();
-      onClose();
-    } catch (e) {
-      setErr(e.message || "Something went wrong");
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60] p-4" onClick={busy ? undefined : onClose}>
-      <div className="bg-white rounded-xl p-6 w-full max-w-sm space-y-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start gap-3">
-          <div className="w-9 h-9 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-            <Trash2 size={16} />
-          </div>
-          <div>
-            <h3 className="text-base font-semibold text-ink">{dialog.title}</h3>
-            <p className="text-sm text-ink-soft mt-1">{dialog.message}</p>
-          </div>
-        </div>
-        {err && <p className="text-sm text-red">{err}</p>}
-        <div className="flex items-center justify-end gap-3">
-          <button onClick={onClose} disabled={busy} className="text-sm text-ink-soft px-3 py-2">Cancel</button>
-          <button onClick={run} disabled={busy}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium disabled:opacity-60">
-            {busy && <Loader2 size={14} className="animate-spin" />} {dialog.confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+// Dates are shown as DD/MM/YYYY. Invoices often print only a month ("Jul
+// 2025" / "07/25"); the first of that month is used then, the same day the
+// stock batch stores.
+function fmtDMY(text) {
+  if (!text) return "";
+  const t = String(text).trim();
+  let m = t.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/);
+  if (m) return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${m[3]}`;
+  m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const d = parseExpiry(t); // month-year forms, e.g. "Jul 2025"
+  if (d) return `01/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+  return t;
 }
 
 // Parses invoice expiry strings like "4/29", "04/2029", "Mar-27", "MAR 2027"
@@ -492,8 +496,8 @@ function DiscrepancySection({ title, tone, rows, columns, empty, checked, onTogg
       ) : (
         <table className="w-full text-xs">
           <thead>
-            <tr className="text-left text-ink-soft border-b border-border">
-              {columns.map((c) => <th key={c.label} className="px-4 py-2 font-medium">{c.label}</th>)}
+            <tr className="text-left text-ink border-b-2 border-border">
+              {columns.map((c) => <th key={c.label} className="px-4 py-2 font-semibold uppercase tracking-wide">{c.label}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -1181,22 +1185,22 @@ export default function StockVerification() {
           <div className="bg-white rounded-xl border border-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-left text-xs text-ink-soft">
-                  <th className="px-4 py-3 font-medium">Product</th>
-                  <th className="px-4 py-3 font-medium">Batch</th>
-                  <th className="px-4 py-3 font-medium">MFG</th>
-                  <th className="px-4 py-3 font-medium">Exp</th>
-                  <th className="px-4 py-3 font-medium">Pack</th>
-                  <th className="px-4 py-3 font-medium">Qty</th>
-                  <th className="px-4 py-3 font-medium">MRP</th>
-                  <th className="px-4 py-3 font-medium">Rate</th>
-                  <th className="px-4 py-3 font-medium">Disc %</th>
-                  <th className="px-4 py-3 font-medium">Taxable</th>
-                  <th className="px-4 py-3 font-medium">Scan Qty</th>
-                  <th className="px-4 py-3 font-medium">Scan status</th>
-                  <th className="px-4 py-3 font-medium">Scan attempt</th>
-                  <th className="px-4 py-3 font-medium">User</th>
-                  <th className="px-4 py-3 font-medium"></th>
+                <tr className="border-b-2 border-border text-left text-xs text-ink bg-bg/60">
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Product</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Batch</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">MFG</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Exp</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Pack</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Qty</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">MRP</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Rate</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Disc %</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Taxable</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Scan Qty</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Scan status</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">Scan attempt</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide">User</th>
+                  <th className="px-4 py-3 font-semibold uppercase tracking-wide"></th>
                 </tr>
               </thead>
               <tbody>
@@ -1252,7 +1256,7 @@ export default function StockVerification() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-ink-soft">{item.batch_no || "—"}</td>
-                      <td className="px-4 py-3 text-ink-soft">{item.mfg_date || "—"}</td>
+                      <td className="px-4 py-3 text-ink-soft whitespace-nowrap">{fmtDMY(item.mfg_date) || "—"}</td>
                       <td className="px-4 py-3 text-ink-soft">
                         {item.exp_date || "—"}
                         {getExpiryState(item.exp_date) === "expired" && (
