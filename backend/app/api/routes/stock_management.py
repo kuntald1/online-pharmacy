@@ -196,6 +196,8 @@ def update_medicine(medicine_id: int, payload: MedicineUpdate, db: Session = Dep
         elif k == "name":
             if v:
                 med.name = v.strip()
+        elif k in ("reorder_level", "reorder_qty"):
+            setattr(med, k, max(0, v or 0))
         else:
             setattr(med, k, _clean(v))
     if _duplicate(db, med.name, med.strength, med.dosage_form, exclude_id=med.id):

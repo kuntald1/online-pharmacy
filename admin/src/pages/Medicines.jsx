@@ -25,6 +25,8 @@ function MedicineModal({ medicine, onClose, onSaved }) {
       name: f.name, generic_name: f.generic_name, brand_name: f.brand_name, category: f.category,
       dosage_form: f.dosage_form, strength: f.strength, manufacturer: f.manufacturer, unit: f.unit,
       hsn_code: f.hsn_code, is_active: f.is_active,
+      reorder_level: Math.max(0, parseInt(f.reorder_level, 10) || 0),
+      reorder_qty: Math.max(0, parseInt(f.reorder_qty, 10) || 0),
     };
     try {
       if (medicine) await api.patch(`/api/stock-mgmt/medicines/${medicine.id}`, body);
