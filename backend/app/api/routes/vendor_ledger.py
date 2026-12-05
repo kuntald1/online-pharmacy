@@ -212,7 +212,7 @@ def notify_email(invoice_id: int, body: EmailIn, db: Session = Depends(get_db), 
         if session:
             report = build_report(db, session.id)
             pdf, name = render_pdf(report), f"discrepancy_{report['invoice_no']}.pdf"
-        send_vendor_email(to, f"Invoice {inv.invoice_no or ''} — receiving note", text, pdf, name)
+        send_vendor_email(to, f"Invoice {inv.invoice_no or ''} — receiving note", text, pdf, name, inv.invoice_no or "")
     except EmailNotConfigured as e:
         raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:

@@ -7,9 +7,7 @@ form — no login — so a vendor can be picked and asked for the stock there an
 then.
 """
 import secrets
-import smtplib
 from datetime import date, datetime, timedelta
-from email.message import EmailMessage
 
 from sqlalchemy.orm import Session
 
@@ -18,6 +16,8 @@ from app.models.settings import AppSetting
 from app.models.enums import SettingCategory
 from app.models.stock_management import Medicine, StockBatch, Vendor
 from app.models.reorder import ReorderLink, ReorderRequest
+from app.services import email_html
+from app.services.email_html import EmailNotConfigured
 
 # Settings keys (stored in the generic app_settings table)
 EMAILS_KEY = "reorder_alert_emails"
@@ -34,10 +34,6 @@ STATUS_LABELS = {
     "near": "Near reorder level",
     "ok": "Healthy",
 }
-
-
-class EmailNotConfigured(Exception):
-    pass
 
 
 # ----------------------------------------------------------------- settings
@@ -181,23 +177,8 @@ def resolve_link(db: Session, token: str) -> ReorderLink:
 
 
 # ------------------------------------------------------------------ emails
-def _send(to_list: list[str], subject: str, body: str) -> None:
-    if not (settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD):
-        raise EmailNotConfigured("Email is not set up on the server yet (SMTP_* settings missing).")
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = settings.SMTP_FROM or settings.SMTP_USER
-    msg["To"] = ", ".join(to_list)
-    msg.set_content(body)
-    if settings.SMTP_PORT == 465:
-        with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=30) as s:
-            s.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            s.send_message(msg)
-    else:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=30) as s:
-            s.starttls()
-            s.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            s.send_message(msg)
+def _send(to_list: list[str], subject: str, text: str, html: str) -> None:
+    email_html.send_message(to_list, subject, text, html)
 
 
 def send_alert(db: Session, force: bool = False) -> dict:
@@ -231,7 +212,8 @@ def send_alert(db: Session, force: bool = False) -> dict:
         "",
         f"The link works until {link.expires_at.date().strftime('%d/%m/%Y')}.",
     ]
-    _send(to, f"Reorder alert — {len(rows)} medicine(s) need buying", "\n".join(lines))
+    html = email_html.reorder_alert(rows, link_url(link.token), link.expires_at.date().strftime("%d/%m/%Y"))
+    _send(to, f"Reorder alert — {len(rows)} medicine(s) need buying", "\n".join(lines), html)
     set_setting(db, LAST_SENT_KEY, date.today().isoformat(), "Reorder alert last sent")
     db.commit()
     return {"sent": True, "recipients": to, "medicines": len(rows), "link": link_url(link.token)}
@@ -257,7 +239,8 @@ def send_vendor_request(
         lines += ["", note]
     lines += ["", "Please confirm availability and expected delivery date.", "", "Thank you."]
 
-    _send([vendor.email], "Purchase request", "\n".join(lines))
+    html = email_html.purchase_request(vendor.name, items, note)
+    _send([vendor.email], "Purchase request", "\n".join(lines), html)
     req = ReorderRequest(
         vendor_id=vendor.id, vendor_name=vendor.name, vendor_email=vendor.email,
         items_text="\n".join(item_lines), note=(note or "").strip() or None,

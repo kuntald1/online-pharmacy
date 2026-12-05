@@ -5,9 +5,7 @@ email it. Expiry parsing mirrors the admin page's popup."""
 import calendar
 from pathlib import Path
 import re
-import smtplib
 from datetime import datetime
-from email.message import EmailMessage
 from io import BytesIO
 from zoneinfo import ZoneInfo
 
@@ -17,6 +15,8 @@ from app.core.config import settings
 from app.models.invoice import Invoice
 from app.models.stock_verification import ScanSession
 from app.services.strip_scan import compare_session, StripScanError
+from app.services import email_html
+from app.services.email_html import EmailNotConfigured  # noqa: F401  (re-exported)
 
 _MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
@@ -156,28 +156,15 @@ def render_pdf(report: dict) -> bytes:
     return buf.getvalue()
 
 
-class EmailNotConfigured(Exception):
-    pass
-
-
 def send_report_email(to_email: str, pdf_bytes: bytes, report: dict) -> None:
-    if not (settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD):
-        raise EmailNotConfigured("Email is not set up on the server yet (SMTP_* settings missing).")
-    msg = EmailMessage()
-    msg["Subject"] = f"Stock discrepancy report — {report['wholesaler']} / {report['invoice_no']}"
-    msg["From"] = settings.SMTP_FROM or settings.SMTP_USER
-    msg["To"] = to_email
-    msg.set_content(
+    total = sum(len(rows) for key, _n, rows, _k, _h in report["sections"] if key not in ("expiring", "manual"))
+    text = (
         f"Discrepancy report for {report['wholesaler']}, invoice {report['invoice_no']} "
         f"(generated {report['generated']}) is attached."
     )
-    msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"discrepancy_{report['invoice_no']}.pdf")
-    if settings.SMTP_PORT == 465:
-        with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=30) as s:
-            s.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            s.send_message(msg)
-    else:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=30) as s:
-            s.starttls()
-            s.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            s.send_message(msg)
+    email_html.send_message(
+        [to_email],
+        f"Stock discrepancy report — {report['wholesaler']} / {report['invoice_no']}",
+        text, email_html.discrepancy_report(report, total),
+        pdf_bytes, f"discrepancy_{report['invoice_no']}.pdf",
+    )

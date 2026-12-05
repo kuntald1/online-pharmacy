@@ -5,18 +5,16 @@ shortage, manual rows); the admin reviews and posts them. Only POSTED
 entries count in the balance. Posted entries are never edited — a mistake is
 fixed with a new manual entry in the opposite direction.
 """
-import smtplib
 import urllib.parse
 from datetime import date, datetime
-from email.message import EmailMessage
 
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.models.invoice import Invoice
 from app.models.vendor_ledger import VendorLedgerEntry
 from app.services.strip_scan import compare_session
 from app.services.grn import latest_session
+from app.services import email_html
 from app.services.discrepancy_report import EmailNotConfigured
 
 LABELS = {
@@ -130,22 +128,6 @@ def build_message(invoice: Invoice, entries: list[VendorLedgerEntry]) -> str:
     return "\n".join(lines)
 
 
-def send_vendor_email(to_email: str, subject: str, body: str, pdf_bytes: bytes | None, pdf_name: str) -> None:
-    if not (settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD):
-        raise EmailNotConfigured("Email is not set up on the server yet (SMTP_* settings missing).")
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = settings.SMTP_FROM or settings.SMTP_USER
-    msg["To"] = to_email
-    msg.set_content(body)
-    if pdf_bytes:
-        msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=pdf_name)
-    if settings.SMTP_PORT == 465:
-        with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=30) as s:
-            s.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            s.send_message(msg)
-    else:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=30) as s:
-            s.starttls()
-            s.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            s.send_message(msg)
+def send_vendor_email(to_email: str, subject: str, body: str, pdf_bytes: bytes | None, pdf_name: str, invoice_no: str = "") -> None:
+    html = email_html.receiving_note(invoice_no, body, bool(pdf_bytes))
+    email_html.send_message([to_email], subject, body, html, pdf_bytes, pdf_name)
