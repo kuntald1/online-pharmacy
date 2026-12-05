@@ -55,7 +55,16 @@ def parse_exp(text: str | None) -> date | None:
 
 
 def parse_mfg(text: str | None) -> date | None:
-    my = _month_year(text)
+    """A full DD/MM/YYYY keeps its day; a month-only value becomes the 1st."""
+    t = (text or "").strip()
+    m = re.match(r"^(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{4})$", t)
+    if m:
+        day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            return date(year, month, day)
+        except ValueError:
+            return None
+    my = _month_year(t)
     return date(my[1], my[0], 1) if my else None
 
 
@@ -89,6 +98,9 @@ def build_preview(db: Session, invoice: Invoice) -> dict:
     session = latest_session(db, invoice.id)
     scanned, unexpected = _scanned_by_batch(db, session)
     medicines = db.query(Medicine).filter(Medicine.is_active.is_(True)).order_by(Medicine.name).all()
+    batch_nos: dict[int, list[str]] = {}
+    for mid, bno in db.query(StockBatch.medicine_id, StockBatch.batch_no).order_by(StockBatch.id).all():
+        batch_nos.setdefault(mid, []).append(bno)
 
     rows = []
     for item in invoice.line_items:
@@ -127,7 +139,18 @@ def build_preview(db: Session, invoice: Invoice) -> dict:
             {"medicine_name": u.get("medicine_name"), "batch_no": u.get("batch_no"), "qty": u.get("qty")}
             for u in unexpected
         ],
-        "medicines": [{"id": m.id, "name": m.name, "strength": m.strength} for m in medicines],
+        "medicines": [
+            {
+                "id": m.id,
+                "name": m.name,
+                "strength": m.strength,
+                "manufacturer": m.manufacturer,
+                # Existing batch numbers, so two medicines with the same name
+                # can be told apart in the dropdown.
+                "batch_nos": batch_nos.get(m.id, []),
+            }
+            for m in medicines
+        ],
     }
 
 
@@ -178,12 +201,16 @@ def perform_merge(
 
         choice = wanted[item.id]
         if choice.get("create_new"):
-            medicine = Medicine(
-                name=item.product_name.strip(), hsn_code=item.hsn_code,
-                unit=(item.pack_type.value if hasattr(item.pack_type, "value") else str(item.pack_type)).capitalize(),
-            )
-            db.add(medicine)
-            db.flush()
+            # Re-use a medicine of the same name instead of making a duplicate.
+            wanted_name = item.product_name.strip()
+            medicine = next((m for m in db.query(Medicine).all() if _norm(m.name) == _norm(wanted_name)), None)
+            if medicine is None:
+                medicine = Medicine(
+                    name=wanted_name, hsn_code=item.hsn_code,
+                    unit=(item.pack_type.value if hasattr(item.pack_type, "value") else str(item.pack_type)).capitalize(),
+                )
+                db.add(medicine)
+                db.flush()
         else:
             medicine = db.get(Medicine, choice.get("medicine_id") or item.medicine_id or 0)
             if not medicine:

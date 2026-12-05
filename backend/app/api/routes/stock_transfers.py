@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.models.user import User
-from app.models.stock_management import StockBatch
+from app.models.stock_management import StockBatch, Rack
 from app.models.stock_transfer import StockTransfer
 from app.api.deps import require_admin
 
@@ -31,11 +31,22 @@ def _out(t: StockTransfer) -> dict:
 
 @router.get("/locations")
 def locations(db: Session = Depends(get_db), _a: User = Depends(require_admin)):
-    rows = (
-        db.query(StockBatch.location, func.count(StockBatch.id), func.coalesce(func.sum(StockBatch.current_qty), 0))
-        .group_by(StockBatch.location).all()
-    )
-    return [{"location": loc, "batches": int(n), "qty": int(q)} for loc, n, q in rows if loc]
+    """Every rack in the Rack Master, plus any location typed in before the
+    master existed, with what is sitting in it."""
+    used = {
+        (loc or "").strip().lower(): (loc, int(n), int(q))
+        for loc, n, q in db.query(
+            StockBatch.location, func.count(StockBatch.id), func.coalesce(func.sum(StockBatch.current_qty), 0)
+        ).group_by(StockBatch.location).all()
+        if loc and loc.strip()
+    }
+    out = []
+    for r in db.query(Rack).filter(Rack.is_active.is_(True)).order_by(Rack.name).all():
+        _n, batches, qty = used.pop(r.name.strip().lower(), (r.name, 0, 0))
+        out.append({"location": r.name, "description": r.description, "batches": batches, "qty": qty, "in_master": True})
+    for loc, batches, qty in used.values():  # legacy, not in the master
+        out.append({"location": loc, "description": None, "batches": batches, "qty": qty, "in_master": False})
+    return out
 
 
 @router.post("/transfers")
