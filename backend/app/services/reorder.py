@@ -214,8 +214,12 @@ def send_alert(db: Session, force: bool = False) -> dict:
     ]
     html = email_html.reorder_alert(rows, link_url(link.token), link.expires_at.date().strftime("%d/%m/%Y"))
     _send(to, f"Reorder alert — {len(rows)} medicine(s) need buying", "\n".join(lines), html)
-    set_setting(db, LAST_SENT_KEY, date.today().isoformat(), "Reorder alert last sent")
-    db.commit()
+    # Only the scheduled run marks the day as done. A manual "Send one now"
+    # must not, otherwise it would cancel that day's automatic mail.
+    if not force:
+        today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+        set_setting(db, LAST_SENT_KEY, today_ist.isoformat(), "Reorder alert last sent")
+        db.commit()
     return {"sent": True, "recipients": to, "medicines": len(rows), "link": link_url(link.token)}
 
 

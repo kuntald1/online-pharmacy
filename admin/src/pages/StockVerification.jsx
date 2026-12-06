@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail, FileSpreadsheet, Plus, Flag } from "lucide-react";
+import { ArrowLeft, Upload, Loader2, FileText, ChevronRight, ScanLine, Pencil, Trash2, AlertTriangle, X, Download, Mail, FileSpreadsheet, Plus, Flag, Search, CalendarDays, Building2 } from "lucide-react";
 import Layout from "../components/Layout";
 import Button from "../components/Button";
 import { api } from "../api/client";
@@ -605,6 +605,125 @@ function DiscrepancyModal({ invoice, compareResult, sessionId, onClose }) {
   );
 }
 
+// ---- Recent invoices: filters + card list --------------------------------
+// invoice_date comes from the extraction as YYYY-MM-DD, but older rows may
+// carry DD-MM-YYYY or DD/MM/YYYY; anything unreadable falls back to the day
+// the invoice was uploaded.
+function invoiceDay(inv) {
+  const t = String(inv.invoice_date || "").trim();
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  return String(inv.created_at || "").slice(0, 10);
+}
+const dayLabel = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—");
+const vendorOf = (inv) => inv.vendor_name || inv.wholesaler_name || "Unknown wholesaler";
+
+function InvoiceList({ invoices, loading, openingId, onOpen, onEdit, onDelete }) {
+  const [q, setQ] = useState("");
+  const [vendor, setVendor] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  const vendorNames = [...new Set(invoices.map(vendorOf))].sort((a, b) => a.localeCompare(b));
+  const shown = invoices.filter((inv) => {
+    const day = invoiceDay(inv);
+    if (vendor && vendorOf(inv) !== vendor) return false;
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    if (q.trim()) {
+      const hay = `${inv.invoice_no || ""} ${inv.wholesaler_name || ""} ${inv.vendor_name || ""}`.toLowerCase();
+      if (!hay.includes(q.trim().toLowerCase())) return false;
+    }
+    return true;
+  });
+  const filtered = q || vendor || from || to;
+  const field = "rounded-lg border border-border bg-white px-3 py-2 text-sm text-ink focus:outline-none focus:border-teal";
+
+  return (
+    <div>
+      <div className="flex items-end justify-between mb-3">
+        <p className="text-xs font-semibold text-ink-soft uppercase tracking-wider">Recent invoices</p>
+        {!loading && <p className="text-xs text-ink-soft">{filtered ? `${shown.length} of ${invoices.length}` : invoices.length} invoice{invoices.length === 1 ? "" : "s"}</p>}
+      </div>
+
+      <div className="bg-white rounded-xl border border-border p-3 mb-4 flex flex-wrap items-end gap-3">
+        <label className="flex-1 min-w-[170px]">
+          <span className="block text-[11px] text-ink-soft mb-1">Search</span>
+          <span className="relative block">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-soft" />
+            <input className={`${field} w-full pl-8`} placeholder="Invoice no. or name" value={q} onChange={(e) => setQ(e.target.value)} />
+          </span>
+        </label>
+        <label className="min-w-[180px]">
+          <span className="block text-[11px] text-ink-soft mb-1">Vendor</span>
+          <select className={`${field} w-full`} value={vendor} onChange={(e) => setVendor(e.target.value)}>
+            <option value="">All vendors</option>
+            {vendorNames.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+        <label>
+          <span className="block text-[11px] text-ink-soft mb-1">From</span>
+          <input type="date" className={field} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label>
+          <span className="block text-[11px] text-ink-soft mb-1">To</span>
+          <input type="date" className={field} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+        </label>
+        {filtered && (
+          <button onClick={() => { setQ(""); setVendor(""); setFrom(""); setTo(""); }} className="text-xs font-medium text-teal px-2 py-2 hover:underline">
+            Clear
+          </button>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="flex items-center gap-2 text-sm text-ink-soft py-4"><Loader2 size={16} className="animate-spin" /> Loading…</div>
+      ) : invoices.length === 0 ? (
+        <p className="text-sm text-ink-soft py-2">No invoices uploaded yet.</p>
+      ) : shown.length === 0 ? (
+        <p className="text-sm text-ink-soft py-6 text-center bg-white rounded-xl border border-border">No invoice matches these filters.</p>
+      ) : (
+        <div className="space-y-3">
+          {shown.map((inv) => (
+            <div key={inv.id} className="group bg-white rounded-xl border border-border hover:border-teal/60 hover:shadow-card transition-all flex items-stretch">
+              <button onClick={() => onOpen(inv.id)} disabled={openingId === inv.id} className="flex-1 min-w-0 flex items-center gap-4 p-4 text-left disabled:opacity-60">
+                <span className="h-11 w-11 shrink-0 rounded-xl bg-teal-light text-teal flex items-center justify-center"><FileText size={20} /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-[15px] font-semibold text-ink truncate">{inv.wholesaler_name || "Unknown wholesaler"}</span>
+                    <MergePill status={inv.merge_status} />
+                  </span>
+                  <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-soft">
+                    <span className="font-medium text-ink">#{inv.invoice_no || "—"}</span>
+                    <span className="inline-flex items-center gap-1"><CalendarDays size={12} />{dayLabel(invoiceDay(inv))}</span>
+                    <span>{inv.line_item_count} item{inv.line_item_count === 1 ? "" : "s"}</span>
+                    {STOCK_ONLY && inv.vendor_name && <span className="inline-flex items-center gap-1"><Building2 size={12} />{inv.vendor_name}</span>}
+                  </span>
+                  {inv.manual_item_count > 0 && (
+                    <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800" title="Rows added by hand because the vendor left them off the invoice">
+                      <Flag size={10} /> {inv.manual_item_count} item{inv.manual_item_count === 1 ? "" : "s"} added manually
+                    </span>
+                  )}
+                </span>
+                <span className="text-right shrink-0">
+                  {inv.total_amount != null && <span className="block text-base font-semibold text-ink">₹{money(inv.total_amount)}</span>}
+                  {openingId === inv.id ? <Loader2 size={16} className="animate-spin text-teal ml-auto mt-1" /> : <ChevronRight size={18} className="text-ink-soft ml-auto mt-1 group-hover:text-teal" />}
+                </span>
+              </button>
+              <div className="flex flex-col justify-center gap-3 px-3 border-l border-border">
+                <button onClick={() => onEdit(inv.id)} className="text-ink-soft hover:text-teal" title="Edit invoice details"><Pencil size={14} /></button>
+                <button onClick={() => onDelete(inv)} className="text-ink-soft hover:text-red" title="Delete this invoice"><Trash2 size={14} /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function StockVerification() {
   const [invoice, setInvoice] = useState(null);
   const [recentInvoices, setRecentInvoices] = useState([]);
@@ -986,62 +1105,14 @@ export default function StockVerification() {
             {error && <p className="text-red text-sm mt-3">{error}</p>}
           </div>
 
-          <div>
-            <p className="text-xs font-medium text-ink-soft uppercase tracking-wide mb-2">Recent invoices</p>
-            {loadingRecent ? (
-              <div className="flex items-center gap-2 text-sm text-ink-soft py-4">
-                <Loader2 size={16} className="animate-spin" /> Loading…
-              </div>
-            ) : recentInvoices.length === 0 ? (
-              <p className="text-sm text-ink-soft py-2">No invoices uploaded yet.</p>
-            ) : (
-              <div className="bg-white rounded-xl border border-border divide-y divide-border">
-                {recentInvoices.map((inv) => (
-                  <div key={inv.id} className="flex items-center hover:bg-bg transition-colors">
-                    <button
-                      onClick={() => openInvoice(inv.id)}
-                      disabled={openingInvoiceId === inv.id}
-                      className="flex-1 flex items-center justify-between px-4 py-3 text-left disabled:opacity-60"
-                    >
-                      <div className="flex items-center gap-3">
-                        <FileText size={16} className="text-ink-soft shrink-0" />
-                        <div>
-                          <p className="text-sm text-ink">{inv.wholesaler_name || "Unknown wholesaler"}</p>
-                          <p className="text-xs text-ink-soft mt-0.5">
-                            Invoice {inv.invoice_no || "—"} · {inv.line_item_count} items
-                            {STOCK_ONLY && inv.vendor_name && <> · Vendor: {inv.vendor_name}</>}
-                          </p>
-                          <div className="mt-1"><MergePill status={inv.merge_status} /></div>
-                          {inv.manual_item_count > 0 && (
-                            <span
-                              className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800"
-                              title="Rows added by hand because the vendor left them off the invoice"
-                            >
-                              <Flag size={10} /> {inv.manual_item_count} item{inv.manual_item_count === 1 ? "" : "s"} added manually
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      {openingInvoiceId === inv.id ? (
-                        <Loader2 size={16} className="animate-spin text-teal shrink-0" />
-                      ) : (
-                        <ChevronRight size={16} className="text-ink-soft shrink-0" />
-                      )}
-                    </button>
-                    <div className="flex items-center gap-3 pr-4">
-                      {inv.total_amount != null && <span className="text-sm font-medium text-ink mr-1">₹{money(inv.total_amount)}</span>}
-                      <button onClick={() => openInvoiceEditor(inv.id)} className="text-ink-soft hover:text-teal" title="Edit invoice details">
-                        <Pencil size={14} />
-                      </button>
-                      <button onClick={() => askDeleteInvoice(inv)} className="text-ink-soft hover:text-red" title="Delete this invoice">
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <InvoiceList
+            invoices={recentInvoices}
+            loading={loadingRecent}
+            openingId={openingInvoiceId}
+            onOpen={openInvoice}
+            onEdit={openInvoiceEditor}
+            onDelete={askDeleteInvoice}
+          />
         </div>
       )}
 
